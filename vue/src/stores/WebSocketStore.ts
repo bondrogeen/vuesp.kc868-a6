@@ -5,7 +5,7 @@ import type { TKey } from '@/generated/protocol';
 import { useAppStore } from './AppStore.ts';
 
 import type { TMessage } from '@/types';
-import type { IWebSocketStore, IPort, IDallas, IProgress, IMessage, IDiscovery, IInfo, IDevice, IBuffer, IEvent, IModbus, IModbusProfile, IModbusRaw, IModbusVarView, IRs232, ISettings } from '@/types';
+import type { IWebSocketStore, IPort, IDallas, IProgress, IMessage, IDiscovery, IInfo, IDevice, IBuffer, IEvent, IModbus, IModbusProfile, IModbusRaw, IModbusVarView, ISerialPort, ISettings } from '@/types';
 
 const initialState = (): IWebSocketStore => ({
   main: {
@@ -34,9 +34,7 @@ const initialState = (): IWebSocketStore => ({
       diagnostics: 0,
     },
     device: { command: 0, input: 0, output: 255, analog: 0, now: 0, list: 0, message: '' },
-    buffer: { empty: 0, head: 0, tail: 0, count: 0, data: [] },
-    event: { command: 0, subCommand: 0, value1: 0, value2: 0, name: '' },
-    rs232: {
+    serialport: {
       command: 0,
       status: 0,
       enabled: 1,
@@ -52,6 +50,8 @@ const initialState = (): IWebSocketStore => ({
       rx: [],
       tx: [],
     },
+    buffer: { empty: 0, head: 0, tail: 0, count: 0, data: [] },
+    event: { command: 0, subCommand: 0, value1: 0, value2: 0, name: '' },
     modbus: {
       command: 0,
       role: 0,
@@ -60,6 +60,9 @@ const initialState = (): IWebSocketStore => ({
       dataBits: 8,
       parity: 0,
       stopBits: 1,
+      txPin: 27,
+      rxPin: 14,
+      dePin: -1,
       status: 0,
       lastFunction: 0,
       lastAddress: 0,
@@ -159,8 +162,8 @@ export const useWebSocketStore = defineStore('webSocketStore', {
     SET_DEVICE(value: IDevice) {
       this.main.device = value;
     },
-    SET_RS232(value: IRs232) {
-      this.main.rs232 = value;
+    SET_SERIALPORT(value: ISerialPort) {
+      this.main.serialport = value;
     },
     SET_MODBUS(value: IModbus) {
       this.main.modbus = value;
@@ -256,8 +259,8 @@ export const useWebSocketStore = defineStore('webSocketStore', {
         case KEY.DEVICE:
           this.SET_DEVICE(object);
           return;
-        case KEY.RS232:
-          this.SET_RS232(object);
+        case KEY.SERIALPORT:
+          this.SET_SERIALPORT(object);
           return;
         case KEY.MODBUS:
           this.SET_MODBUS(object);

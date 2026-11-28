@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. V4.1) — leave empty to use pushed tag'
+        description: 'Release tag (e.g. 3.4.0) — leave empty to use pushed tag'
         required: false
         default: ''
 
@@ -36,6 +36,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Data schema check
+        run: npm run data-schema:check
+
       - name: Type check
         run: npm run typecheck
 
@@ -53,14 +56,16 @@ jobs:
           retention-days: 1
 
   backend:
-    name: Backend - PlatformIO (${{ matrix.env }})
+    name: Backend - PlatformIO Check
     runs-on: ubuntu-latest
     needs: frontend
+    env:
+      PLATFORMIO_BUILD_FLAGS: -DVUESP_LOG_LEVEL=0
 
     strategy:
       fail-fast: false
       matrix:
-        env:
+        platform:
           - esp32
 
     steps:
@@ -87,6 +92,14 @@ jobs:
       - name: Install PlatformIO Core
         run: pip install --upgrade platformio
 
+      - name: Install esptool dependencies
+        run: |
+          pip install rich_click intelhex
+          ~/.platformio/penv/bin/pip install rich_click intelhex || true
+
+      - name: Clean esptool cache
+        run: rm -rf ~/.platformio/packages/tool-esptoolpy
+
       - name: Download web artifact
         uses: actions/download-artifact@v4
         with:
@@ -96,31 +109,31 @@ jobs:
       - name: List data folder
         run: ls -la data/www/ && ls -la data/www/assets/ || true
 
-      - name: Build firmware
-        run: pio run -e ${{ matrix.env }}
+      - name: Build firmware for ${{ matrix.platform }}
+        run: pio run -e ${{ matrix.platform }}
 
-      - name: Build filesystem
-        run: pio run -e ${{ matrix.env }} -t buildfs
+      - name: Build filesystem for ${{ matrix.platform }}
+        run: pio run -e ${{ matrix.platform }} -t buildfs
 
       - name: Rename firmware files
         run: |
-          cp build/${{ matrix.env }}/firmware.bin ${{ matrix.env }}_firmware.bin
-          if [ -f build/${{ matrix.env }}/littlefs.bin ]; then
-            cp build/${{ matrix.env }}/littlefs.bin ${{ matrix.env }}_littlefs.bin
+          cp build/${{ matrix.platform }}/firmware.bin ${{ matrix.platform }}_firmware.bin
+          if [ -f build/${{ matrix.platform }}/littlefs.bin ]; then
+            cp build/${{ matrix.platform }}/littlefs.bin ${{ matrix.platform }}_littlefs.bin
           fi
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
         with:
-          name: firmware-${{ matrix.env }}
+          name: firmware-${{ matrix.platform }}
           path: |
-            ${{ matrix.env }}_firmware.bin
-            ${{ matrix.env }}_littlefs.bin
+            ${{ matrix.platform }}_firmware.bin
+            ${{ matrix.platform }}_littlefs.bin
           if-no-files-found: warn
           retention-days: 30
 
-  scriptrunner:
-    name: ScriptRunner - Unit Tests
+  bytecode:
+    name: Bytecode ScriptRunner - Unit Tests
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -135,16 +148,75 @@ jobs:
 
       - name: Build tests (${{ matrix.compiler }})
         working-directory: src/tests
-        run: ${{ matrix.compiler }} -std=c++11 -I../src -o test_runner test_runner.cpp arduino_stub.cpp ../runner/ScriptRunner.cpp
+        run: >-
+          ${{ matrix.compiler }} -std=c++11 -DVUESP_LOG_LEVEL=3 -I../src -I.
+          -o test_bytecode test_bytecode.cpp arduino_stub.cpp
+          ../runner/bytecode/BytecodeFormat.cpp
+          ../runner/bytecode/BytecodeInstruction.cpp
+          ../runner/bytecode/BytecodeVerifier.cpp
+          ../runner/bytecode/BytecodeVM.cpp
 
       - name: Run tests (${{ matrix.compiler }})
         working-directory: src/tests
-        run: ./test_runner
+        run: ./test_bytecode
+
+      - name: Build pack tests (${{ matrix.compiler }})
+        working-directory: src/tests
+        run: >-
+          ${{ matrix.compiler }} -std=c++11 -DVUESP_LOG_LEVEL=3 -I../src -I.
+          -o test_bytecode_pack test_bytecode_pack.cpp
+          ../runner/bytecode/BytecodeFormat.cpp
+          ../runner/bytecode/BytecodePack.cpp
+
+      - name: Run pack tests (${{ matrix.compiler }})
+        working-directory: src/tests
+        run: ./test_bytecode_pack
+
+      - name: Build data registry tests (${{ matrix.compiler }})
+        working-directory: src/tests
+        run: >-
+          ${{ matrix.compiler }} -std=c++11 -DVUESP_LOG_LEVEL=3 -I../src -I.
+          -o test_data test_data.cpp ../data/DataRegistry.cpp
+
+      - name: Run data registry tests (${{ matrix.compiler }})
+        working-directory: src/tests
+        run: ./test_data
+
+  script-compiler:
+    name: Script Compiler - TS Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: vue/package-lock.json
+
+      - name: Install dependencies
+        working-directory: vue
+        run: npm ci --no-audit --no-fund
+
+      - name: Run compiler tests
+        working-directory: vue
+        run: npm run test:script
+
+      - name: Check default scripts
+        run: npm --prefix vue run default-scripts:check
+
+      - name: Check bytecode fixtures are up to date
+        run: |
+          node scripts/generators/bytecode-vectors.mjs
+          git diff --exit-code src/tests/fixtures/bytecode_vectors.h
 
   release:
     name: Release firmware
     runs-on: ubuntu-latest
-    needs: [backend, scriptrunner]
+    needs: [backend, bytecode, script-compiler]
     permissions:
       contents: write
     if: |
@@ -161,17 +233,18 @@ jobs:
             TAG="${GITHUB_REF#refs/tags/}"
           fi
           echo "tag=$TAG" >> $GITHUB_OUTPUT
+          echo "version=$TAG" >> $GITHUB_OUTPUT   # больше не убираем префикс v
 
-      - name: Download firmware artifacts
+      - name: Download esp32 firmware
         uses: actions/download-artifact@v4
         with:
-          pattern: firmware-*
+          name: firmware-esp32
           path: release
-          merge-multiple: true
+
 
       - name: Create firmware.json
         run: |
-          VERSION="${{ steps.vars.outputs.tag }}"
+          VERSION="${{ steps.vars.outputs.version }}"
           TAG="${{ steps.vars.outputs.tag }}"
           REPO="https://github.com/${GITHUB_REPOSITORY}"
 
@@ -182,14 +255,13 @@ jobs:
 
           first=true
           for f in release/*.bin; do
-            [ -f "$f" ] || continue
             name=$(basename "$f" .bin)
             if [ "$first" = true ]; then
               first=false
             else
               echo "," >> release.json
             fi
-            printf "    \"%s\": \"%s/releases/download/%s/%s\"" "$name" "$REPO" "$TAG" "$(basename "$f")" >> release.json
+            printf "    \"$name\": \"$REPO/releases/download/$TAG/$(basename $f)\"" >> release.json
           done
 
           echo "" >> release.json
@@ -218,20 +290,21 @@ jobs:
       - name: Check if README exists
         run: |
           if [ -f README.md ]; then
-            echo "README.md found"
+            echo "✅ README.md found"
           else
-            echo "README.md not found"
+            echo "❌ README.md not found"
             exit 1
           fi
 
       - name: Check if package.json is valid JSON
-        run: cat vue/package.json | jq . >/dev/null
+        run: |
+          cat vue/package.json | jq . || exit 1
 
       - name: Check if platformio.ini exists
         run: |
           if [ -f platformio.ini ]; then
-            echo "platformio.ini found"
+            echo "✅ platformio.ini found"
           else
-            echo "platformio.ini not found"
+            echo "❌ platformio.ini not found"
             exit 1
           fi

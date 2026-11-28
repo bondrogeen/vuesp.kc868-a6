@@ -1,8 +1,22 @@
 #include "./webserver.h"
 
+#include "../const/features.h"
+#if VUESP_SCRIPT
+#include "../runner/bytecode/BytecodeService.h"
+#include "../runner/bytecode/BytecodePack.h"
+#include "../runner/bytecode/ScriptProtocol.h"
+#endif
+
+#if VUESP_MODBUS
 #include "../modbus/modbus.h"
 #include "../modbus/modbus_raw.h"
-#include "../rs232/rs232.h"
+#endif
+
+#include "../serial/serial.h"
+
+#if VUESP_SCRIPT
+using namespace vuesp::bytecode;
+#endif
 
 AsyncWebServer server(80);
 AsyncWebSocket ws("/esp");
@@ -19,6 +33,18 @@ uint32_t lastProgress = 0;
 // a frame per chunk. PING stays at 1 s as the liveness heartbeat.
 #define PROGRESS_MIN_INTERVAL_MS 250
 #define CLEANUP_INTERVAL_MS 1000
+
+#if VUESP_MODBUS
+// Modbus profile and fragmented message buffers: about 14 KB of static RAM,
+// so they only exist when the feature is enabled.
+static uint8_t profileBuffer[sizeof(ModbusProfile)];
+static size_t profileLen = 0;
+static bool profileActive = false;
+static uint8_t fragmentBuffer[1024];
+static size_t fragmentLen = 0;
+static uint8_t fragmentTask = 0xFF;
+static bool fragmentActive = false;
+#endif
 
 static AsyncAuthenticationMiddleware basicAuth;
 static AsyncCorsMiddleware cors;
@@ -43,12 +69,9 @@ void wsSendAll(uint8_t* message, size_t len) {
   ws.binaryAll(message, len);
 }
 
-void emitEvent(char* message) {
-  if (message == nullptr) return;
-  memset(event.name, 0, sizeof(event.name));
-  strcpy(event.name, message);
-  wsSendAll((uint8_t*)&event, sizeof(event));
-  scriptRunner.emitEvent(message);
+void wsSendTo(uint32_t id, uint8_t* message, size_t len) {
+  if (message == nullptr || len == 0 || id == 0) return;
+  if (ws.hasClient(id)) ws.binary(id, message, len);
 }
 
 void sendProgress(bool force = false) {
@@ -61,35 +84,7 @@ void sendProgress(bool force = false) {
   lastProgress = now;
 }
 
-static uint8_t profileBuffer[sizeof(ModbusProfile)];
-static size_t profileLen = 0;
-static bool profileActive = false;
-static uint8_t fragmentBuffer[1024];
-static size_t fragmentLen = 0;
-static uint8_t fragmentTask = 0xFF;
-static bool fragmentActive = false;
-
-static void handleWsMessage(const uint8_t* data, size_t len, uint32_t clientId);
-static void handleWsFragment(const AwsFrameInfo* info, const uint8_t* data, size_t len, uint32_t clientId);
-
-void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventType type, void* arg, uint8_t* data, size_t len) {
-  clientID = client->id();
-  if (type == WS_EVT_DISCONNECT) {
-    if (clientID && !ws.hasClient(clientID)) {
-      clientID = 0;
-    }
-  } else if (type == WS_EVT_DATA) {
-    AwsFrameInfo* info = (AwsFrameInfo*)arg;
-    if (!info) return;
-
-    if (info->opcode == WS_BINARY && info->final && info->index == 0 && info->len == len) {
-      handleWsMessage(data, len, client->id());
-    } else if (info->opcode == WS_BINARY || info->opcode == WS_CONTINUATION) {
-      handleWsFragment(info, data, len, client->id());
-    }
-  }
-}
-
+#if VUESP_MODBUS
 static void handleWsMessage(const uint8_t* data, size_t len, uint32_t clientId) {
   if (!data || len == 0) return;
 
@@ -107,14 +102,12 @@ static void handleWsMessage(const uint8_t* data, size_t len, uint32_t clientId) 
   onWsEventModbus(&info, (uint8_t*)data, len, clientId, task);
   onWsEventModbusProfile(&info, (uint8_t*)data, len, clientId, task);
   onWsEventModbusRaw(&info, (uint8_t*)data, len, clientId, task);
-  onWsEventRs232(&info, (uint8_t*)data, len, clientId, task);
+  onWsEventSerial(&info, (uint8_t*)data, len, clientId, task);
 }
 
 static void handleWsFragment(const AwsFrameInfo* info, const uint8_t* data, size_t len, uint32_t clientId) {
   if (!info || !data || len == 0) return;
 
-  // A binary frame may be split into several TCP chunks: index > 0 means it
-  // is a continuation of the same frame, not a new message.
   if (info->opcode == WS_BINARY && info->index == 0) {
     fragmentLen = 0;
     profileLen = 0;
@@ -124,11 +117,11 @@ static void handleWsFragment(const AwsFrameInfo* info, const uint8_t* data, size
     if (!profileActive && !fragmentActive) return;
   }
 
-  uint8_t* target = profileActive ? profileBuffer : fragmentBuffer;
-  const size_t capacity = profileActive ? sizeof(profileBuffer) : sizeof(fragmentBuffer);
+  uint8_t* target = profileActive ? modbusProfileBuffer() : fragmentBuffer;
+  const size_t capacity = profileActive ? sizeof(ModbusProfile) : sizeof(fragmentBuffer);
   size_t& used = profileActive ? profileLen : fragmentLen;
 
-  if (used + len > capacity) {
+  if (!target || used + len > capacity) {
     profileActive = false;
     fragmentActive = false;
     profileLen = 0;
@@ -148,7 +141,7 @@ static void handleWsFragment(const AwsFrameInfo* info, const uint8_t* data, size
 
     if (profileActive && profileLen == sizeof(ModbusProfile)) {
       local.len = profileLen;
-      onWsEventModbusProfile(&local, profileBuffer, profileLen, clientId, KEY_MODBUSPROFILE);
+      onWsEventModbusProfile(&local, modbusProfileBuffer(), profileLen, clientId, KEY_MODBUSPROFILE);
     } else if (fragmentActive) {
       local.len = fragmentLen;
       handleWsMessage(fragmentBuffer, fragmentLen, clientId);
@@ -159,6 +152,40 @@ static void handleWsFragment(const AwsFrameInfo* info, const uint8_t* data, size
     profileLen = 0;
     fragmentLen = 0;
     fragmentTask = 0xFF;
+  }
+}
+#endif
+
+void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventType type, void* arg, uint8_t* data, size_t len) {
+  clientID = client->id();
+  if (type == WS_EVT_DISCONNECT) {
+    if (clientID && !ws.hasClient(clientID)) {
+      clientID = 0;
+    }
+  } else if (type == WS_EVT_DATA) {
+    AwsFrameInfo* info = (AwsFrameInfo*)arg;
+#if VUESP_SCRIPT
+    if (info->opcode == WS_BINARY && info->final && info->index == 0 &&
+        info->len == len && len == sizeof(ScriptCmd) &&
+        data[0] == KEY_SCRIPTCMD) {
+      scriptProtocol.onWsCommand(data, len, clientID);
+      return;
+    }
+#endif
+#if VUESP_MODBUS
+    if (info->opcode == WS_BINARY) {
+      handleWsFragment(info, data, len, clientID);
+    }
+#else
+    // Without Modbus there are no messages larger than one WebSocket frame.
+    if (info->opcode == WS_BINARY && info->final && info->index == 0 && info->len == len) {
+      const uint8_t task = data[0];
+      if (task > KEY_END) return;
+      onWsEventTasks(arg, data, len, clientID, task);
+      onWsEventDevice(arg, data, len, clientID, task);
+      onWsEventSerial(arg, data, len, clientID, task);
+    }
+#endif
   }
 }
 
@@ -240,6 +267,9 @@ void onUpdate(AsyncWebServerRequest* request, String filename, size_t index, uin
   if (!index) {
     progress.size = 0;
     progress.length = request->contentLength();
+#if defined(ESP8266)
+    Update.runAsync(true);
+#endif
     int cmd = (filename == "littlefs.bin") ? 100 : U_FLASH;
     size_t maxSketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
     if (!Update.begin((cmd == 100) ? infoFS.totalBytes : maxSketchSpace, cmd)) {
@@ -292,33 +322,10 @@ void onRecovery(AsyncWebServerRequest* request) {
 //   response->write((const uint8_t *)&infoFS, sizeof(infoFS));
 //   request->send(response);
 // }
-char cmdScriptBuffer[256];
-
 void onCmd(AsyncWebServerRequest* request) {
-  if (!request->hasParam("id") || !request->hasParam("script")) {
-    request->send(400, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  const String& idValue = request->getParam("id")->value();
-  const String& scriptValue = request->getParam("script")->value();
-
-  const uint8_t id = (uint8_t)atoi(idValue.c_str());
-  const size_t scriptLen = scriptValue.length();
-
-  if (id == 0 || scriptLen >= 255) {
-    request->send(400, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  // AsyncWebServer already URL-decodes query/form parameters; do not decode
-  // them a second time.
-  strncpy(cmdScriptBuffer, scriptValue.c_str(), 255);
-  cmdScriptBuffer[255] = '\0';
-
-  bool result = scriptRunner.registerScript(id, cmdScriptBuffer);
-  if (result) result = scriptRunner.runScript(id) >= 0;
-  request->send(200, RES_TYPE_JSON, status(result));
+  // TODO(bytecode): rework /cmd for the new script engine (run by name or a
+  // compiled container). Legacy text-script execution is disabled for now.
+  request->send(501, RES_TYPE_JSON, status(0));
 }
 
 void onRoot(AsyncWebServerRequest* request) {
@@ -338,6 +345,235 @@ void onRedirectHome(AsyncWebServerRequest* request) {
   request->redirect("/");
 }
 
+#if VUESP_SCRIPT
+static const char kUploadTmp[] = "/tmp/upload.vbc";
+static const char kDownloadTmp[] = "/tmp/download.vbc";
+static File g_uploadFile;
+static bool g_uploadOpen = false;
+static uint32_t g_uploadLen = 0;
+static bool g_uploadFailed = false;
+static bool g_uploadHandedOff = false;
+static uint32_t g_uploadSeq = 0;
+static bool g_downloadBusy = false;
+
+static bool bytecodeNameFromRequest(AsyncWebServerRequest* request, String& name) {
+  const AsyncWebParameter* param = request->getParam("name");
+  if (!param) return false;
+  const String& value = param->value();
+  if (value.length() == 0 || value.length() >= kPackNameLen) return false;
+  name = value;
+  return true;
+}
+
+static uint16_t bytecodeRequestId(AsyncWebServerRequest* request) {
+  const AsyncWebParameter* param = request->getParam("request");
+  return param ? (uint16_t)param->value().toInt() : 0;
+}
+
+static bool readFull(File& file, uint8_t* buffer, uint16_t len) {
+  uint16_t offset = 0;
+  while (offset < len) {
+    const size_t read = file.read(buffer + offset, len - offset);
+    if (read == 0) return false;
+    offset = (uint16_t)(offset + read);
+  }
+  return true;
+}
+
+static void onBytecodeBody(AsyncWebServerRequest* request, uint8_t* data,
+                           size_t len, size_t index, size_t total) {
+  if (index == 0) {
+    if (g_uploadOpen || scriptProtocol.isBusy()) {
+      request->_tempObject = (void*)1;
+      return;
+    }
+    const uint32_t seq = ++g_uploadSeq;
+    g_uploadLen = 0;
+    g_uploadFailed = false;
+    g_uploadHandedOff = false;
+    LittleFS.remove(kUploadTmp);
+    g_uploadFile = LittleFS.open(kUploadTmp, "w");
+    g_uploadOpen = (bool)g_uploadFile;
+    if (!g_uploadOpen) {
+      g_uploadFailed = true;
+      return;
+    }
+    request->onDisconnect([seq]() {
+      if (seq != g_uploadSeq) return;
+      if (g_uploadOpen) {
+        g_uploadFile.close();
+        g_uploadOpen = false;
+      }
+      if (!g_uploadHandedOff) LittleFS.remove(kUploadTmp);
+    });
+  }
+
+  if (!g_uploadOpen) {
+    g_uploadFailed = true;
+    return;
+  }
+  if ((total > 0 && total > kMaxCodeBytes) ||
+      g_uploadLen + len > kMaxCodeBytes) {
+    g_uploadFailed = true;
+    return;
+  }
+  if (g_uploadFile.write(data, len) != len) {
+    g_uploadFailed = true;
+    return;
+  }
+  g_uploadLen += (uint32_t)len;
+}
+
+static void onBytecodePost(AsyncWebServerRequest* request) {
+  if (request->_tempObject == (void*)1) {
+    request->send(409, RES_TYPE_JSON, status(0));
+    return;
+  }
+
+  if (g_uploadFile) {
+    g_uploadFile.close();
+    g_uploadFile = File();
+  }
+  g_uploadOpen = false;
+
+  String name;
+  if (!bytecodeNameFromRequest(request, name)) {
+    LittleFS.remove(kUploadTmp);
+    request->send(400, RES_TYPE_JSON, status(0));
+    return;
+  }
+  if (g_uploadFailed) {
+    LittleFS.remove(kUploadTmp);
+    request->send(413, RES_TYPE_JSON, status(0));
+    return;
+  }
+  if (g_uploadLen == 0) {
+    LittleFS.remove(kUploadTmp);
+    request->send(400, RES_TYPE_JSON, status(0));
+    return;
+  }
+
+  const AsyncWebParameter* run = request->getParam("run");
+  const uint8_t flags = (run && run->value() == "1") ? SCRIPT_FLAG_RUN : 0;
+  const uint16_t requestId = bytecodeRequestId(request);
+  if (!scriptProtocol.queueSave(name.c_str(), requestId, flags)) {
+    LittleFS.remove(kUploadTmp);
+    request->send(409, RES_TYPE_JSON, status(0));
+    return;
+  }
+  g_uploadHandedOff = true;
+
+  char body[48];
+  snprintf(body, sizeof(body), "{\"state\":true,\"request\":%u}",
+           (unsigned)requestId);
+  request->send(202, RES_TYPE_JSON, body);
+}
+
+static void onBytecodeGet(AsyncWebServerRequest* request) {
+  String name;
+  if (!bytecodeNameFromRequest(request, name)) {
+    request->send(400, RES_TYPE_JSON, status(0));
+    return;
+  }
+  if (g_downloadBusy) {
+    request->send(409, RES_TYPE_JSON, status(0));
+    return;
+  }
+
+  File pack = LittleFS.open("/www/scripts.bc", "r");
+  if (!pack) {
+    request->send(404, RES_TYPE_JSON, status(0));
+    return;
+  }
+
+  uint8_t header[kPackHeaderSize];
+  if (!readFull(pack, header, sizeof(header))) {
+    pack.close();
+    request->send(404, RES_TYPE_JSON, status(0));
+    return;
+  }
+  const uint16_t tocSize = readU16(header + 8);
+  if (tocSize > (uint16_t)kPackMaxEntries * kPackEntrySize) {
+    pack.close();
+    request->send(404, RES_TYPE_JSON, status(0));
+    return;
+  }
+  const uint16_t tocTotal = (uint16_t)(kPackHeaderSize + tocSize);
+  uint8_t toc[kPackHeaderSize + (uint16_t)kPackMaxEntries * kPackEntrySize];
+  if (!pack.seek(0) || !readFull(pack, toc, tocTotal)) {
+    pack.close();
+    request->send(404, RES_TYPE_JSON, status(0));
+    return;
+  }
+
+  PackView view;
+  PackError parseError;
+  if (!parsePackToc(toc, tocTotal, (uint32_t)pack.size(), view, parseError)) {
+    pack.close();
+    request->send(404, RES_TYPE_JSON, status(0));
+    return;
+  }
+
+  uint16_t index = 0;
+  if (!findPackEntry(view, name.c_str(), index)) {
+    pack.close();
+    request->send(404, RES_TYPE_JSON, status(0));
+    return;
+  }
+
+  PackEntry entry;
+  if (!getPackEntry(view, index, entry) || !pack.seek(entry.codeOff)) {
+    pack.close();
+    request->send(404, RES_TYPE_JSON, status(0));
+    return;
+  }
+
+  LittleFS.remove(kDownloadTmp);
+  File out = LittleFS.open(kDownloadTmp, "w");
+  if (!out) {
+    pack.close();
+    request->send(500, RES_TYPE_JSON, status(0));
+    return;
+  }
+
+  uint8_t buffer[64];
+  uint16_t remaining = entry.codeLen;
+  bool ok = true;
+  while (remaining > 0) {
+    const uint16_t chunk =
+        remaining > sizeof(buffer) ? (uint16_t)sizeof(buffer) : remaining;
+    if (!readFull(pack, buffer, chunk) || out.write(buffer, chunk) != chunk) {
+      ok = false;
+      break;
+    }
+    remaining = (uint16_t)(remaining - chunk);
+  }
+  pack.close();
+  out.close();
+
+  if (!ok) {
+    LittleFS.remove(kDownloadTmp);
+    request->send(500, RES_TYPE_JSON, status(0));
+    return;
+  }
+
+  g_downloadBusy = true;
+  request->onDisconnect([]() {
+    g_downloadBusy = false;
+    LittleFS.remove(kDownloadTmp);
+  });
+  request->send(LittleFS, kDownloadTmp, "application/octet-stream", true);
+}
+
+static void onBytecodeCapabilities(AsyncWebServerRequest* request) {
+  request->send(200, RES_TYPE_JSON, bytecodeService.capabilitiesJson());
+}
+
+static void onBytecodeList(AsyncWebServerRequest* request) {
+  request->send(200, RES_TYPE_JSON, bytecodeService.listJson());
+}
+#endif
+
 void setupServer() {
 
   ws.onEvent(onWsEvent);
@@ -351,6 +587,14 @@ void setupServer() {
   server.on("/cmd", HTTP_GET, onCmd);
   server.on("/update", HTTP_POST, onReqUpdate, onUpdate);
   server.on("/recovery", HTTP_GET, onRecovery);
+
+#if VUESP_SCRIPT
+  server.on("/vm/bytecode", HTTP_POST, onBytecodePost, nullptr, onBytecodeBody);
+  server.on("/vm/bytecode", HTTP_GET, onBytecodeGet);
+  server.on("/vm/capabilities", HTTP_GET, onBytecodeCapabilities);
+  server.on("/vm/list", HTTP_GET, onBytecodeList);
+#endif
+
   server.on("*", HTTP_ANY, onRoot);
 
   if (settings.authMode) {

@@ -6,9 +6,9 @@
 
 #include "../const/protocol.h"
 
-#define MODBUS_TX_PIN 27
-#define MODBUS_RX_PIN 14
-#define MODBUS_DE_PIN -1
+#define MODBUS_DEFAULT_TX_PIN 27
+#define MODBUS_DEFAULT_RX_PIN 14
+#define MODBUS_DEFAULT_DE_PIN -1
 
 #define MODBUS_ROLE_OFF 0
 #define MODBUS_ROLE_SLAVE 1
@@ -78,5 +78,6 @@ void setupModbus();
 void loopModbus(uint32_t now);
 void onWsEventModbus(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task);
 void onWsEventModbusProfile(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task);
+uint8_t* modbusProfileBuffer();
 
 #endif

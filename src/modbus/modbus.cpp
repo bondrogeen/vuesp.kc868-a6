@@ -27,8 +27,15 @@ static const uint8_t dacGpios[2] = {26, 25};
 #define MODBUS_EX_ILLEGAL_VALUE 3
 
 Modbus modbus = {KEY_MODBUS, 0, MODBUS_DEFAULT_ROLE, MODBUS_DEFAULT_ADDRESS, MODBUS_DEFAULT_BAUD,
-                 MODBUS_DATA_BITS, MODBUS_PARITY_NONE, 1, 0, 0, 0, 0, 0, 0, 0, {0, 0, 0}, 0};
+                 MODBUS_DATA_BITS, MODBUS_PARITY_NONE, 1, MODBUS_DEFAULT_TX_PIN, MODBUS_DEFAULT_RX_PIN,
+                 MODBUS_DEFAULT_DE_PIN, 0, 0, 0, 0, 0, 0, 0, {0, 0, 0}, 0};
 ModbusProfile modbusProfile;
+static ModbusProfile* incomingProfile = nullptr;
+
+uint8_t* modbusProfileBuffer() {
+  if (!incomingProfile) incomingProfile = new ModbusProfile;
+  return (uint8_t*)incomingProfile;
+}
 
 static uint8_t rxFrame[MODBUS_MAX_FRAME];
 static uint16_t rxLen = 0;
@@ -66,13 +73,6 @@ static uint16_t baudIndex() {
   if (modbus.baud == 4800) return 0;
   if (modbus.baud == 19200) return 2;
   return 1;
-}
-
-static Port* findPort(uint8_t gpio) {
-  for (int i = 0; i < ports_len; i++) {
-    if (ports[i].gpio == gpio) return &ports[i];
-  }
-  return nullptr;
 }
 
 static int readCoil(uint16_t index) {
@@ -257,11 +257,12 @@ static void loopLocalSources(uint32_t now) {
 }
 
 bool modbusTransmit(const uint8_t* data, size_t len) {
+  if (!uartStarted) return false;
   if (!data || len == 0 || len > MODBUS_MAX_FRAME) return false;
-  if (MODBUS_DE_PIN >= 0) digitalWrite(MODBUS_DE_PIN, HIGH);
+  if (modbus.dePin >= 0) digitalWrite((uint8_t)modbus.dePin, HIGH);
   Serial1.write(data, len);
   Serial1.flush();
-  if (MODBUS_DE_PIN >= 0) digitalWrite(MODBUS_DE_PIN, LOW);
+  if (modbus.dePin >= 0) digitalWrite((uint8_t)modbus.dePin, LOW);
   return true;
 }
 
@@ -567,18 +568,19 @@ static void stopUart() {
     Serial1.end();
     uartStarted = false;
   }
-  if (MODBUS_DE_PIN >= 0) {
-    pinMode(MODBUS_DE_PIN, OUTPUT);
-    digitalWrite(MODBUS_DE_PIN, LOW);
+  if (modbus.dePin >= 0) {
+    pinMode((uint8_t)modbus.dePin, OUTPUT);
+    digitalWrite((uint8_t)modbus.dePin, LOW);
   }
   rxLen = 0;
 }
 
 static void startUart() {
   stopUart();
-  if (MODBUS_DE_PIN >= 0) {
-    pinMode(MODBUS_DE_PIN, OUTPUT);
-    digitalWrite(MODBUS_DE_PIN, LOW);
+#if defined(ARDUINO_ARCH_ESP32)
+  if (modbus.dePin >= 0) {
+    pinMode((uint8_t)modbus.dePin, OUTPUT);
+    digitalWrite((uint8_t)modbus.dePin, LOW);
   }
 
   uint32_t config = SERIAL_8N1;
@@ -590,25 +592,37 @@ static void startUart() {
     config = SERIAL_8N2;
   }
 
-  Serial1.begin(modbus.baud, config, MODBUS_RX_PIN, MODBUS_TX_PIN);
+  Serial1.begin(modbus.baud, config, modbus.rxPin, modbus.txPin);
   uartStarted = true;
+#endif
 }
 
 static void applyConfig() {
   if (modbus.dataBits != MODBUS_DATA_BITS) modbus.dataBits = MODBUS_DATA_BITS;
   if (modbus.parity > MODBUS_PARITY_ODD) modbus.parity = MODBUS_PARITY_NONE;
   if (modbus.stopBits != 1 && modbus.stopBits != 2) modbus.stopBits = 1;
+  if (modbus.txPin > 48) modbus.txPin = MODBUS_DEFAULT_TX_PIN;
+  if (modbus.rxPin > 48) modbus.rxPin = MODBUS_DEFAULT_RX_PIN;
+  if (modbus.dePin < -1 || modbus.dePin > 48) modbus.dePin = MODBUS_DEFAULT_DE_PIN;
 
   if (modbus.role == MODBUS_ROLE_SLAVE) {
     if (modbus.address < 1 || modbus.address > 247) modbus.address = MODBUS_DEFAULT_ADDRESS;
     if (modbus.baud != 4800 && modbus.baud != 9600 && modbus.baud != 19200) modbus.baud = MODBUS_DEFAULT_BAUD;
     startUart();
+#if defined(ARDUINO_ARCH_ESP32)
     modbus.status = 1;
+#else
+    modbus.status = 0;
+#endif
   } else if (modbus.role == MODBUS_ROLE_MASTER) {
     if (modbus.baud != 4800 && modbus.baud != 9600 && modbus.baud != 19200) modbus.baud = MODBUS_DEFAULT_BAUD;
     resetMaster();
     startUart();
+#if defined(ARDUINO_ARCH_ESP32)
     modbus.status = 1;
+#else
+    modbus.status = 0;
+#endif
   } else {
     stopUart();
     modbus.status = 0;
@@ -654,7 +668,8 @@ void setupFirstModbus() {
     modbus.errors = 0;
   } else {
     modbus = {KEY_MODBUS, 0, MODBUS_DEFAULT_ROLE, MODBUS_DEFAULT_ADDRESS, MODBUS_DEFAULT_BAUD,
-              MODBUS_DATA_BITS, MODBUS_PARITY_NONE, 1, 0, 0, 0, 0, 0, 0, 0, {0, 0, 0}, 0};
+              MODBUS_DATA_BITS, MODBUS_PARITY_NONE, 1, MODBUS_DEFAULT_TX_PIN, MODBUS_DEFAULT_RX_PIN,
+              MODBUS_DEFAULT_DE_PIN, 0, 0, 0, 0, 0, 0, 0, {0, 0, 0}, 0};
   }
 
   if (modbus.role > MODBUS_ROLE_MASTER) modbus.role = MODBUS_ROLE_OFF;
@@ -688,6 +703,9 @@ void onWsEventModbus(void* arg, uint8_t* data, size_t len, uint32_t clientId, ui
     modbus.dataBits = incoming.dataBits;
     modbus.parity = incoming.parity;
     modbus.stopBits = incoming.stopBits;
+    modbus.txPin = incoming.txPin;
+    modbus.rxPin = incoming.rxPin;
+    modbus.dePin = incoming.dePin;
     modbus.command = incoming.command;
   } else if (incoming.command == CMD_WRITE) {
     modbus.point = incoming.point;
@@ -703,21 +721,24 @@ static void sendProfile() {
   if (wsClientCount() > 0) wsSendAll((uint8_t*)&modbusProfile, sizeof(modbusProfile));
 }
 
-static ModbusProfile incomingProfile;
-
 static void handleProfileCommand() {
   if (!tasks[KEY_MODBUSPROFILE]) return;
   tasks[KEY_MODBUSPROFILE] = 0;
 
-  if (incomingProfile.command == CMD_SET || incomingProfile.command == CMD_SAVE) {
-    if (validateModbusProfile(incomingProfile)) {
-      modbusProfile = incomingProfile;
+  if (incomingProfile &&
+      (incomingProfile->command == CMD_SET || incomingProfile->command == CMD_SAVE)) {
+    if (validateModbusProfile(*incomingProfile)) {
+      modbusProfile = *incomingProfile;
       modbus.varCount = modbusProfile.varCount;
       resetMaster();
-      if (incomingProfile.command == CMD_SAVE) saveModbusProfile(modbusProfile);
+      if (incomingProfile->command == CMD_SAVE) saveModbusProfile(modbusProfile);
     }
   }
 
+  if (incomingProfile) {
+    delete incomingProfile;
+    incomingProfile = nullptr;
+  }
   modbusProfile.command = 0;
   sendProfile();
 }
@@ -728,8 +749,12 @@ void onWsEventModbusProfile(void* arg, uint8_t* data, size_t len, uint32_t clien
   AwsFrameInfo* info = (AwsFrameInfo*)arg;
   if (info->len != sizeof(ModbusProfile)) return;
 
-  memcpy(&incomingProfile, data, sizeof(incomingProfile));
-  incomingProfile.key = KEY_MODBUSPROFILE;
+  uint8_t* buffer = modbusProfileBuffer();
+  if (!buffer) return;
+  if (data != buffer) {
+    memcpy(buffer, data, sizeof(ModbusProfile));
+  }
+  incomingProfile->key = KEY_MODBUSPROFILE;
   tasks[KEY_MODBUSPROFILE] = 1;
 }
 

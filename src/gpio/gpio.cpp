@@ -1,8 +1,11 @@
 #include "./gpio.h"
 
-#include <string.h>
-
 #include "../config/ConfigStore.h"
+#include "../const/features.h"
+#include "../generated/gpioConfig.h"
+#if VUESP_SCRIPT
+#include "../runner/bytecode/BytecodeService.h"
+#endif
 
 #if defined(ESP8266)
 Port ports[6] = {
@@ -39,8 +42,6 @@ Port ports[10] = {
 OneWire* ds = nullptr;
 Fade fade;
 Dallas ht1 = {KEY_DALLAS};
-DallasSensor dallasSensors[8];
-uint8_t dallasCount = 0;
 
 int ports_len = sizeof(ports) / sizeof(ports[0]);
 
@@ -213,7 +214,9 @@ void loopInterrupt(uint32_t now) {
       if (ports[i].isPressed && ports[i].count == 1) {
         if (ports[i].isButton) {
           deviceGPIO(&ports[i], EVENT_REPEAT);
-          scriptRunner.emitEvent("btn_r", 2, ports[i].gpio, ports[i].value);
+#if VUESP_SCRIPT
+          bytecodeService.vm().emitEvent("btn_r", 2, (int)ports[i].gpio, (int)ports[i].value);
+#endif
         }
       } else {
         ports[i].count = 0;
@@ -223,7 +226,9 @@ void loopInterrupt(uint32_t now) {
       if (!ports[i].isPressed && ports[i].count == 1) {
         if (ports[i].isButton) {
           deviceGPIO(&ports[i], EVENT_LONG_PRESS);
-          scriptRunner.emitEvent("btn_l", 2, ports[i].gpio, ports[i].value);
+#if VUESP_SCRIPT
+          bytecodeService.vm().emitEvent("btn_l", 2, (int)ports[i].gpio, (int)ports[i].value);
+#endif
         }
         ports[i].count = 0;
       }
@@ -232,7 +237,10 @@ void loopInterrupt(uint32_t now) {
       if (!ports[i].isPressed && ports[i].count) {
         if (ports[i].isButton) {
           deviceGPIO(&ports[i], EVENT_CLICK);
-          scriptRunner.emitEvent("btn_c", 3, ports[i].gpio, ports[i].value, ports[i].count);
+#if VUESP_SCRIPT
+          bytecodeService.vm().emitEvent("btn_c", 3, (int)ports[i].gpio, (int)ports[i].value,
+                                         (int)ports[i].count);
+#endif
         }
         ports[i].count = 0;
       }
@@ -253,7 +261,9 @@ void checkInterrupt(uint32_t now) {
         ports[i].pressStart = now;
       }
       ports[i].value = port.value;
-      scriptRunner.emitEvent("btn", 2, ports[i].gpio, ports[i].value);
+#if VUESP_SCRIPT
+      bytecodeService.vm().emitEvent("btn", 2, (int)ports[i].gpio, (int)ports[i].value);
+#endif
       deviceGPIO(&ports[i], EVENT_NONE);
     }
     wsSendAll((uint8_t*)&ports[i], sizeof(ports[i]));
@@ -276,31 +286,9 @@ float getTemperature(uint8_t* address1) {
 
 void findDallas() {
   if (!ds) return;
-
-  ds->reset_search();
-  uint8_t found = 0;
-  while (found < 8 && ds->search(ht1.address) == 1) {
+  while (ds->search(ht1.address) == 1) {
     ht1.temp = getTemperature(ht1.address);
     wsSendAll((uint8_t*)&ht1, sizeof(ht1));
-
-    memcpy(dallasSensors[found].address, ht1.address, sizeof(ht1.address));
-    dallasSensors[found].temp = ht1.temp;
-    dallasSensors[found].valid = 1;
-    found++;
-  }
-
-  for (uint8_t i = found; i < dallasCount; i++) dallasSensors[i].valid = 0;
-  dallasCount = found;
-
-  // Stable indices for local slave points: OneWire search order is not guaranteed.
-  for (uint8_t i = 0; i < found; i++) {
-    for (uint8_t j = i + 1; j < found; j++) {
-      if (memcmp(dallasSensors[i].address, dallasSensors[j].address, 8) > 0) {
-        const DallasSensor swap = dallasSensors[i];
-        dallasSensors[i] = dallasSensors[j];
-        dallasSensors[j] = swap;
-      }
-    }
   }
 }
 
@@ -319,6 +307,7 @@ bool portProvider(uint8_t gpio, uint8_t action, uint16_t& value) {
   return false;
 }
 
+#if VUESP_SCRIPT
 bool fadeHandler(uint8_t paramCount, const Value* params, Value& result, void* userData) {
   if (paramCount < 3) return false;
   const uint32_t port = params[0].uintVal;
@@ -328,18 +317,37 @@ bool fadeHandler(uint8_t paramCount, const Value* params, Value& result, void* u
   result.intVal = fade.start(port, value, time);
   return true;
 }
+#endif
 
 void setupGPIO() {
-  scriptRunner.setStateChangeProvider(stateChangeProvider);
-  scriptRunner.setPortProvider(portProvider);
-  scriptRunner.registerFunction("fade", fadeHandler);
+#if VUESP_SCRIPT
+  bytecodeService.vm().setStateChangeProvider(stateChangeProvider);
+  bytecodeService.vm().setPortProvider(portProvider);
+  bytecodeService.vm().registerFunction(1, fadeHandler);
+#endif
 
   fade.init(5, 3);
   fade.setDataProvider(portProvider);
   fade.setStateChangeProvider(stateChangeProvider);
 }
 
+static void applyPinOverrides() {
+  for (uint8_t i = 0; i < kPinOverrideCount; i++) {
+    const PinOverride& override = kPinOverrides[i];
+    for (int j = 0; j < ports_len; j++) {
+      if (ports[j].gpio != override.gpio) continue;
+      ports[j].mode = override.mode;
+      ports[j].interrupt = override.interrupt;
+      ports[j].disabled = override.disabled;
+      ports[j].isButton = override.isButton;
+      if (override.hasValue) ports[j].value = override.value;
+      break;
+    }
+  }
+}
+
 void setupFirstGPIO() {
+  applyPinOverrides();
   const TConfigStatus status =
       configStore.read("ports", &portsBlob, sizeof(portsBlob), CONFIG_PORTS_VERSION);
   if (status == TConfigStatus::Ok && portsBlob.count <= PORTS_MAX) {

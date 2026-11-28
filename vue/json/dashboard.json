@@ -198,7 +198,7 @@
     ]
   },
   {
-    "id": "ports.25",
+    "id": "ports.26",
     "name": "dac.1",
     "type": "dimmer",
     "icon": "plug",
@@ -210,7 +210,7 @@
     "getTo": "`${(((100 * v) / 255) / 10).toFixed(1)} V`"
   },
   {
-    "id": "ports.26",
+    "id": "ports.25",
     "name": "dac.2",
     "type": "dimmer",
     "icon": "plug",

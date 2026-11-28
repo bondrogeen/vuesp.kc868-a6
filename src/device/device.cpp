@@ -1,16 +1,26 @@
 #include "./device.h"
 
 #include "../config/ConfigStore.h"
+#include "../const/features.h"
+#if VUESP_SCRIPT
+#include "../data/DataRegistry.h"
+#include "../data/DataSchema.h"
+#include "../diag/diag.h"
+#include "../files/files.h"
+#include "../init/init.h"
+#include "../runner/bytecode/BytecodeService.h"
+#endif
 
 UnixTime stamp(0);
 
 Buffer myBuffer = {KEY_BUFFER};
 
-Device device = {KEY_DEVICE, 0, 0, 255, 100, 1760640900, 2, "text"};
+// key, command, input, output, analog, now, list, message
+Device device = {KEY_DEVICE, 0, 0, 0, 100, 1760640900, 2, "text"};
 
 uint32_t lastTimeDevice = 0;
+uint32_t lastTimeInfo = 0;
 uint32_t lastLoopInput = 0;
-uint32_t deviceInputOld = 0;
 
 struct PortDevice {
   uint8_t isPressed;
@@ -28,6 +38,12 @@ PortDevice portsDevice[PORTS_LEN] = {
     {0, 0, 0, 0, 0},
     {0, 0, 0, 0, 0},
 };
+
+// Function ids come from vuesp.config.yaml (script.functions).
+static constexpr uint8_t kFunctionHttp = 3;
+static constexpr uint8_t kFunctionInput = 6;
+static constexpr uint8_t kFunctionOutput = 7;
+static constexpr uint8_t kRelayMask = 0x3F;
 
 void onWsEventDevice(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task) {
   AwsFrameInfo* info = (AwsFrameInfo*)arg;
@@ -121,20 +137,26 @@ void loopInput(uint32_t now) {
 
     if (time > REPEAT_START_TIME) {
       if (portsDevice[i].isPressed && portsDevice[i].count == 1) {
-        scriptRunner.emitEvent("port_r", 2, i, portsDevice[i].value);
+#if VUESP_SCRIPT
+        bytecodeService.vm().emitEvent("port_r", 2, i, portsDevice[i].value);
+#endif
       } else {
         portsDevice[i].count = 0;
       }
     }
     if (time > LONG_PRESS_TIME && time < REPEAT_START_TIME) {
       if (!portsDevice[i].isPressed && portsDevice[i].count == 1) {
-        scriptRunner.emitEvent("port_l", 2, i, portsDevice[i].value);
+#if VUESP_SCRIPT
+        bytecodeService.vm().emitEvent("port_l", 2, i, portsDevice[i].value);
+#endif
         portsDevice[i].count = 0;
       }
     }
     if (time > CLICK_WINDOW) {
       if (!portsDevice[i].isPressed && portsDevice[i].count) {
-        scriptRunner.emitEvent("port_c", 3, i, portsDevice[i].value, portsDevice[i].count);
+#if VUESP_SCRIPT
+        bytecodeService.vm().emitEvent("port_c", 3, i, portsDevice[i].value, portsDevice[i].count);
+#endif
         portsDevice[i].count = 0;
       }
     }
@@ -165,6 +187,7 @@ void deviceGPIO(Port* port, uint8_t type) {
   }
 }
 
+#if VUESP_SCRIPT
 static char displayBuffer[65] = "5";
 
 bool dataProvider(const char* id, DataKind kind, DataValue& value, bool write) {
@@ -210,7 +233,7 @@ bool dataProvider(const char* id, DataKind kind, DataValue& value, bool write) {
     }
     return true;
   }
-  return false;
+  return dataRegistry.access(id, kind, value, write);
 }
 
 bool httpHandler(uint8_t paramCount, const Value* params, Value& result, void* userData) {
@@ -234,6 +257,25 @@ bool inputHandler(uint8_t paramCount, const Value* params, Value& result, void* 
 
 bool outputHandler(uint8_t paramCount, const Value* params, Value& result, void* userData) {
   if (paramCount < 1) return false;
+
+  // output(-1, value) applies to all six relays; output(-1) reads their mask.
+  if (params[0].type == VAL_INT && params[0].intVal == -1) {
+    if (paramCount >= 2) {
+      const uint32_t value = params[1].uintVal;
+      if (value) {
+        device.output |= kRelayMask;
+      } else {
+        device.output &= (uint8_t)~kRelayMask;
+      }
+      setOutput();
+      onSendDevice();
+    }
+
+    result.type = VAL_UINT;
+    result.uintVal = device.output & kRelayMask;
+    return true;
+  }
+
   const uint32_t pin = params[0].uintVal;
   if (pin >= 6) return false;
 
@@ -249,15 +291,20 @@ bool outputHandler(uint8_t paramCount, const Value* params, Value& result, void*
   }
 
   result.type = VAL_UINT;
-  result.intVal = bitRead(device.output, pin);
+  result.uintVal = bitRead(device.output, pin);
   return true;
 }
+#endif
 
 void setupDevice() {
-  scriptRunner.setDataProvider(dataProvider);
-  scriptRunner.registerFunction("http", httpHandler);
-  scriptRunner.registerFunction("input", inputHandler);
-  scriptRunner.registerFunction("output", outputHandler);
+#if VUESP_SCRIPT
+  dataRegistry.add("device", &device, kDeviceFields, kDeviceFieldCount);
+  dataRegistry.add("info", &infoFS, kInfoFields, kInfoFieldCount);
+  bytecodeService.vm().setDataProvider(dataProvider);
+  bytecodeService.vm().registerFunction(kFunctionHttp, httpHandler);
+  bytecodeService.vm().registerFunction(kFunctionInput, inputHandler);
+  bytecodeService.vm().registerFunction(kFunctionOutput, outputHandler);
+#endif
 
   Wire.begin(GPIO_SDA, GPIO_SCL);
   setOutput();
@@ -298,6 +345,15 @@ void loopDevice(uint32_t now) {
     getData();
     onSendDevice();
   }
+
+#if VUESP_SCRIPT
+  // Scripts read info directly from RAM, so refresh it even without a UI.
+  if (now - lastTimeInfo > 5000) {
+    lastTimeInfo = now;
+    getInfo(&infoFS);
+    diagFillInfo(infoFS);
+  }
+#endif
 
   if (tasks[KEY_BUFFER]) {
     wsSendAll((uint8_t*)&myBuffer, sizeof(myBuffer));

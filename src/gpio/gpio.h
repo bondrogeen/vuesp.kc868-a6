@@ -35,15 +35,6 @@ constexpr uint16_t PORT_ALL_NOT_DAC_AND_ADC =
 #include "./add/fade.h"
 #include "./webserver/webserver.h"
 
-struct DallasSensor {
-  uint8_t address[8];
-  float temp;
-  uint8_t valid;
-};
-
-extern DallasSensor dallasSensors[8];
-extern uint8_t dallasCount;
-
 void setupGPIO();
 void setupFirstGPIO();
 void loopGPIO(uint32_t now);

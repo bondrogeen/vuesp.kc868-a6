@@ -9,7 +9,6 @@
 #include "./tasks/tasks.h"
 #include "./device/device.h"
 #include "./files/files.h"
-#include "./runner/runner.h"
 
 #define RES_TYPE_JSON "application/json"
 
@@ -19,6 +18,6 @@ void setupServer();
 void loopServer(uint32_t now);
 void wsSend(uint8_t* message, size_t len);
 void wsSendAll(uint8_t* message, size_t len);
-void emitEvent(char* message);
+void wsSendTo(uint32_t id, uint8_t* message, size_t len);
 
 #endif

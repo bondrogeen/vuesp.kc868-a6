@@ -1,5 +1,10 @@
 #include "./discovery.h"
 
+#include "../const/features.h"
+#if VUESP_SCRIPT
+#include "../runner/bytecode/BytecodeService.h"
+#endif
+
 #define UDP_PACKETS_PER_LOOP 4
 
 DeviceProtocol protocol;
@@ -51,6 +56,7 @@ void sendPeer(const PeerInfo& peer) {
   wsSendAll((uint8_t*)&discovery, sizeof(discovery));
 }
 
+#if VUESP_SCRIPT
 bool udpHandler(uint8_t paramCount, const Value* params, Value& result, void* userData) {
   if (paramCount < 2) return false;
 
@@ -61,6 +67,7 @@ bool udpHandler(uint8_t paramCount, const Value* params, Value& result, void* us
   result.intVal = protocol.sendText(device, text);
   return true;
 }
+#endif
 
 void setupDiscovery() {
   if (!settings.discovery) return;
@@ -86,9 +93,8 @@ void setupDiscovery() {
 #else
     (void)senderId;
 #endif
-    // Incoming text is a script: register it in the temporary slot and run it.
-    scriptRunner.registerScript(254, text.c_str());
-    scriptRunner.runScript(254);
+    // TODO(bytecode): incoming text execution will be implemented in the new
+    // script engine. Kept for now: the transport and logging stay intact.
   });
 
   protocol.onBinaryReceived([](uint32_t senderId, const uint8_t* data, size_t len) {
@@ -96,7 +102,9 @@ void setupDiscovery() {
     // for (size_t i = 0; i < len; i++) Serial.printf("%02X ", data[i]);
     // Serial.println();
   });
-  scriptRunner.registerFunction("udp", udpHandler);
+#if VUESP_SCRIPT
+  bytecodeService.vm().registerFunction(2, udpHandler);
+#endif
 }
 
 void commDiscovery() {

@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "project": {
+    "name": "vuesp.kc868-a6",
+    "board": "esp32",
+    "buildProfile": "standard",
+    "firmwareVersion": "6.0.0",
+    "deviceName": "vuesp.kc868-a6",
+    "defaultEnv": "esp32"
+  },
+  "features": {
+    "dashboard": true,
+    "discovery": true,
+    "modbus": true,
+    "script": true,
+    "serial": true
+  },
+  "enabledModules": [
+    "dashboard",
+    "discovery",
+    "modbus",
+    "script",
+    "serial"
+  ],
+  "firmware": {
+    "files": [
+      "src/discovery",
+      "src/modbus",
+      "src/runner"
+    ],
+    "srcFilter": "+<*> -<tests/*>"
+  },
+  "web": {
+    "pages": {
+      "gpio": true,
+      "settings": true,
+      "storage": true
+    },
+    "menu": [
+      {
+        "name": "menu.home",
+        "icon": "home",
+        "path": "/"
+      },
+      {
+        "name": "menu.dashboard",
+        "icon": "dashboard",
+        "path": "/dashboard/"
+      },
+      {
+        "name": "menu.script",
+        "icon": "script",
+        "path": "/script/"
+      },
+      {
+        "name": "menu.settings",
+        "icon": "settings",
+        "path": "/device/settings/"
+      },
+      {
+        "name": "menu.fs",
+        "icon": "storage",
+        "path": "/device/storage/"
+      },
+      {
+        "name": "menu.gpio",
+        "icon": "gpio",
+        "path": "/device/gpio/"
+      },
+      {
+        "name": "menu.modbus",
+        "icon": "plug",
+        "path": "/device/modbus/"
+      },
+      {
+        "name": "menu.serial",
+        "icon": "plug",
+        "path": "/device/serial/"
+      }
+    ],
+    "servicePages": [
+      "settings",
+      "storage",
+      "gpio",
+      "modbus"
+    ],
+    "dashboardCards": [
+      "button",
+      "date",
+      "dimmer",
+      "info",
+      "input",
+      "list",
+      "chart"
+    ],
+    "locales": [
+      "ru",
+      "en"
+    ],
+    "disabledPages": [],
+    "droppedLocaleSections": []
+  },
+  "warnings": []
+}

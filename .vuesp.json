@@ -16,11 +16,11 @@
     "rs485",
     "rtc"
   ],
-  "createdWith": "vuesp-create@1.0.1",
+  "createdWith": "vuesp-create@1.1.1",
   "createdAt": "2026-11-09T01:09:04+03:00",
   "template": {
     "source": "github:bondrogeen/vuesp",
     "ref": "master",
-    "commit": "5f4e625a05bc1285989f050a90b5bea6f6d31250"
+    "commit": "378d6a040e2cefe6b54849ac9f3767d3eba2f9af"
   }
 }

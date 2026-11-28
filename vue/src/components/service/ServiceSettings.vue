@@ -6,6 +6,7 @@ import { computed, ref, nextTick, watch, onUnmounted } from 'vue';
 import { required, maxLen, minLen, sameAs, ip, minVal, maxVal } from 'vuesp-components/validate';
 
 import { KEY } from '@/generated/protocol';
+import { useProjectConfig } from '@/composables/useProjectConfig';
 
 import { useForm } from 'vuesp-components/composables';
 import type { TValidationSchema } from 'vuesp-components/types';
@@ -19,6 +20,7 @@ import { VIcon, VCheckbox, BlockScan, BlockService, BlockUpdate, VCard } from 'v
 import BlockDiagnostics from './BlockDiagnostics.vue';
 
 const { $t, getLocale, setLocale, list } = useLocale();
+const { features } = useProjectConfig();
 
 const listLocale = computed(() => list.map((i: string) => ({ name: $t(`locale.${i}`), value: i })));
 const onLocale = ({ value }: IListItem<string>) => setLocale(value);
@@ -191,8 +193,8 @@ const onUpdate = (name: string, files: FormData) => {
   if (!files) return;
   onDialog({
     value: true,
-    message: $t('dialog.doUpdate', { name }),
-    callback: name === 'firmware' ? onFlash.bind(null, files) : onFlash.bind(null, files),
+    message: `${$t('dialog.doUpdate', { name })}<br/><br/>${$t('dialog.saveScripts')}`,
+    callback: onFlash.bind(null, files),
   });
 };
 </script>
@@ -291,7 +293,7 @@ const onUpdate = (name: string, files: FormData) => {
       <BlockService :locale="getLocale()" :locales="listLocale" @locale="onLocale" @reset="onSureReset" @reboot="onSureReboot" />
     </VCard>
 
-    <VCard :title="`${$t('discovery')} (UDP)`" hover>
+    <VCard v-if="features.discovery" :title="`${$t('discovery')} (UDP)`" hover>
       <template #header>
         <div class="col-span-full">
           <VCheckbox :model-value="Boolean(settings.discovery)" @update:model-value="settings.discovery = $event ? 1 : 0">{{ $t('discovery') }}</VCheckbox>

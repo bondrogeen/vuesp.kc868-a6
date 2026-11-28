@@ -104,8 +104,6 @@ static bool readPortField(const Port& port, const char* field, double& value) {
 
 static bool readDeviceField(const char* field, double& value) {
   if (strcmp(field, "command") == 0) value = device.command;
-  else if (strcmp(field, "input") == 0) value = device.input;
-  else if (strcmp(field, "output") == 0) value = device.output;
   else if (strcmp(field, "analog") == 0) value = device.analog;
   else if (strcmp(field, "now") == 0) value = device.now;
   else if (strcmp(field, "list") == 0) value = device.list;
@@ -208,28 +206,6 @@ static bool readSource(const ParsedSource& source, double& value, uint8_t& quali
       value = i < modbus.varCount ? modbus.vars[i].value : 0;
       quality = i < modbus.varCount ? (uint8_t)modbus.vars[i].quality : MODBUS_Q_STALE;
       return true;
-    }
-    quality = MODBUS_Q_STALE;
-    return false;
-  }
-
-  if (strcmp(root, "dallas") == 0) {
-    if (!key[0]) return false;
-    uint8_t rom[8];
-    if (!parseRom(key, rom)) return false;
-    for (uint8_t i = 0; i < dallasCount; i++) {
-      if (memcmp(dallasSensors[i].address, rom, sizeof(rom)) != 0) continue;
-      if (strcmp(field, "temp") == 0) {
-        value = dallasSensors[i].temp;
-        quality = dallasSensors[i].valid ? MODBUS_Q_OK : MODBUS_Q_STALE;
-        return true;
-      }
-      if (strcmp(field, "valid") == 0) {
-        value = dallasSensors[i].valid ? 1 : 0;
-        quality = MODBUS_Q_OK;
-        return true;
-      }
-      return false;
     }
     quality = MODBUS_Q_STALE;
     return false;

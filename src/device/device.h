@@ -5,7 +5,6 @@
 
 #include "../libs/UnixTime.h"
 #include "./gpio/gpio.h"
-#include "./runner/runner.h"
 
 // KC868-A6: PCF8574 inputs/outputs and DS3231 RTC.
 #define GPIO_SDA 4
@@ -25,8 +24,8 @@
 #define GPIO_IO13 13
 #define GPIO_IO12 12
 
-#define RS232_RX_PIN 16
-#define RS232_TX_PIN 17
+#define SERIAL_RX_PIN 16
+#define SERIAL_TX_PIN 17
 
 #define ADDRESS_RTC 0x68
 #define ADDRESS_OUTPUT 0x24

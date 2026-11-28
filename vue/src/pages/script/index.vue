@@ -1,251 +1,489 @@
 <script setup lang="ts">
 import { useDebounceFn } from '@vueuse/core';
-import { KEY } from '@/utils/const';
-import { computed, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import {
+  ScriptDeleteDialog,
+  ScriptDetailsDialog,
+  ScriptDiscardDialog,
+  ScriptRenameDialog,
+  ScriptStudioLogs,
+  ScriptStudioMetrics,
+  ScriptStudioTabs,
+  ScriptStudioToolbar,
+  VButton,
+  VCard,
+  VIcon,
+} from 'vuesp-components/components';
 
-import { ScriptType, examples } from '@/assets/js/script';
+import BytecodeEditor from '@/components/BytecodeEditor.vue';
 
-import { useConnection } from '@/composables/useConnection';
 import { useLocale } from '@/composables/useLocale';
+import { useStore } from '@/composables/useStore';
+import { useBytecodeCompile } from '@/composables/script/useBytecodeCompile';
+import { useBytecodeScripts } from '@/composables/script/useBytecodeScripts';
 import { useLogs } from '@/composables/script/useLogs';
-import { useScripts } from '@/composables/script/useScripts';
-import { useSlots } from '@/composables/script/useSlots';
-import { normalizeScript } from 'vuesp-components/helpers';
-import { useFiles } from '@/composables/useFiles';
+import { useProjectConfig } from '@/composables/useProjectConfig';
+import type { IRuntimeMetric, IScriptListItem } from '@/types';
+import {
+  SCRIPT_STATE,
+  downloadBlob,
+  getMessageText,
+  getPackErrorName,
+  getVmErrorName,
+  isScriptActive,
+  isScriptError,
+  isValidScriptName,
+  SCRIPT_NAME_MAX_LENGTH,
+} from '@/utils/scriptStudio';
 
-import { VIcon, VFile, ScriptEditor, ScriptViewDocs, VTooltip, ScriptDialog, VCard } from 'vuesp-components/components';
 
 const { $t } = useLocale();
+const { suggestions, message: wsMessage } = useStore();
+const { logs } = useLogs(wsMessage);
+const projectConfig = useProjectConfig();
 
-const { suggestions, message, main, onSend } = useConnection((send) => {
-  send(KEY.MESSAGE, { ...message.value, id: 0, type: ScriptType.SCRIPT_GET_ALL_SLOT });
+const { manifest, result, isVmAvailable, diagnostics, hex, stackMax, byteCount, loadCapabilities, compileSource, resetResult, getSourceLines } = useBytecodeCompile();
+
+const { scripts, runtime, isBusy, onRefresh, onSave, onRemove, onRun, onStop, onStopAll, onLoad } = useBytecodeScripts(manifest);
+
+const source = ref('');
+const name = ref('');
+const savedSource = ref('');
+const savedName = ref('');
+const message = ref('');
+const isSettingsOpen = ref(false);
+const isRenameOpen = ref(false);
+const isDetailsOpen = ref(false);
+const deleteTarget = ref<string | null>(null);
+const discardAction = ref<TDiscardAction | null>(null);
+
+type TDiscardAction =
+  | { type: 'select'; name: string }
+  | { type: 'run'; name: string }
+  | { type: 'reload' }
+  | { type: 'new' }
+  | { type: 'import'; fileName: string; source: string };
+
+const importInput = useTemplateRef<HTMLInputElement>('importInput');
+const editorRef = useTemplateRef<InstanceType<typeof BytecodeEditor>>('editor');
+
+const currentEntry = computed(() => scripts.value.find((script) => script.name === name.value) ?? null);
+const isDirty = computed(() => source.value !== savedSource.value || name.value !== savedName.value);
+const draftName = computed(() => (currentEntry.value ? null : name.value));
+const scriptNames = computed(() => scripts.value.map((script) => script.name));
+const isDownloadAvailable = computed(() => Boolean(source.value.trim()));
+const lineCount = computed(() => getSourceLines(source.value));
+const maxScripts = computed(() => manifest.value.maxScripts ?? projectConfig.maxSavedScripts);
+
+const ranName = ref<string | null>(null);
+let ranTimer: ReturnType<typeof setTimeout> | null = null;
+
+const flashRan = (scriptName: string) => {
+  ranName.value = scriptName;
+  if (ranTimer) clearTimeout(ranTimer);
+  ranTimer = setTimeout(() => {
+    ranName.value = null;
+  }, 2500);
+};
+
+const loadedCount = computed(
+  () => scripts.value.filter((script) => (script.state & SCRIPT_STATE.LOADED) !== 0).length,
+);
+
+const metrics = computed<IRuntimeMetric[]>(() => {
+  const value = runtime.value;
+  const packName = getPackErrorName(value?.packError ?? 0);
+  const errorName = value?.error ? getVmErrorName(value.error) : $t('scriptStudio.noError');
+  const errorScript = scripts.value.find((script) => isScriptError(script.state))?.name ?? '';
+  const errorText = [errorName, errorScript].filter(Boolean).join(' · ');
+  return [
+    { key: 'scripts', label: $t('scriptStudio.savedCount'), value: `${scripts.value.length}/${maxScripts.value}` },
+    { key: 'cacheSlots', label: $t('scriptStudio.cacheSlots'), value: String(manifest.value.cacheSlots ?? projectConfig.cacheSlots) },
+    { key: 'vm', label: $t('scriptStudio.vm'), value: `v${manifest.value.vm}` },
+    { key: 'pack', label: $t('scriptStudio.pack'), value: packName, isError: Boolean(value?.packError) },
+    {
+      key: 'lastError',
+      label: $t('scriptStudio.lastError'),
+      value: errorText,
+      isError: Boolean(value?.error),
+      title: errorText,
+    },
+    { key: 'errorPc', label: $t('scriptStudio.errorPc'), value: String(value?.errorPc ?? 0) },
+    { key: 'vmScripts', label: $t('scriptStudio.vmScripts'), value: String(loadedCount.value) },
+  ];
 });
 
-const { logs, onHover } = useLogs(message);
-const { slotInfo, currentSlot, onSlot, getColorSlot } = useSlots(main);
-const { PATH, ids, content, scripts, idScript, selectedScript, addScript, onRemove, onSelect, onSaveScript, isScriptSave, onExample, onLoad } = useScripts();
-const fullPath = computed(() => '/');
-const onUpdate = () => {
-  onLoad();
-};
-const { createLink, onUpload, onClickUpload } = useFiles(fullPath, onUpdate);
-
-const dialogAdd = ref(false);
-const onAddScriptDialog = () => {
-  const getId = Array.from({ length: 256 }, (_, i) => i).find((i) => !ids.value.includes(i));
-  idScript.value = getId || 0;
-  dialogAdd.value = true;
+const onCompile = (isSilent = false) => {
+  const compiled = compileSource(source.value);
+  if (isSilent) return;
+  message.value = compiled.ok ? `${$t('scriptStudio.compiled')}: ${compiled.bytecode?.length ?? 0} ${$t('scriptStudio.bytes')}, ${$t('scriptStudio.stack')} ${compiled.stats?.stackMax ?? '?'}` : '';
 };
 
-const dialogViewDocs = ref(false);
+const debouncedCompile = useDebounceFn(() => onCompile(true), 350);
 
-const onUpdateScript = useDebounceFn(() => onSend(KEY.MESSAGE, { ...message.value, id: 0, type: ScriptType.SCRIPT_GET_ALL_SLOT }), 1000);
-
-const onRunScript = () => {
-  const id = selectedScript.value?.id || 0;
-  onSend(KEY.MESSAGE, { ...message.value, id, type: ScriptType.SCRIPT_START, text: content.value });
-  onUpdateScript();
+const onRefreshList = async () => {
+  try {
+    await onRefresh();
+  } catch (error) {
+    message.value = getMessageText(error);
+  }
 };
 
-const onStopScript = () => {
-  onSend(KEY.MESSAGE, { ...currentSlot.value, type: ScriptType.SCRIPT_STOP, text: '' });
-  onUpdateScript();
+const onLoadScript = async (scriptName: string) => {
+  try {
+    const payload = await onLoad(scriptName);
+    if (!payload) return;
+    name.value = payload.name;
+    source.value = payload.source;
+    savedSource.value = payload.source;
+    savedName.value = payload.name;
+    result.value = {
+      ok: true,
+      errors: [],
+      warnings: [],
+      bytecode: payload.bytes,
+      disassembly: payload.disassembly,
+      source: payload.source,
+    };
+    message.value = $t('scriptStudio.decompiled');
+    ranName.value = null;
+  } catch (error) {
+    message.value = getMessageText(error);
+  }
 };
 
-const onStopScriptAll = () => {
-  onSend(KEY.MESSAGE, { ...message.value, type: ScriptType.SCRIPT_STOP_ALL, text: '' });
-  onUpdateScript();
+const onSelectScript = async (script: IScriptListItem) => {
+  if (script.name === name.value) return;
+  if (isDirty.value) {
+    discardAction.value = { type: 'select', name: script.name };
+    return;
+  }
+  await onLoadScript(script.name);
 };
 
-const onRemoveScript = () => {
-  onSend(KEY.MESSAGE, { ...currentSlot.value, type: ScriptType.SCRIPT_REMOVE, text: '' });
-  onUpdateScript();
+const onReloadCurrent = async () => {
+  if (!currentEntry.value) return;
+  if (isDirty.value) {
+    discardAction.value = { type: 'reload' };
+    return;
+  }
+  await onLoadScript(name.value);
 };
+
+const onSaveScript = async (isRunAfterSave: boolean): Promise<boolean> => {
+  onCompile(true);
+  const compiled = result.value;
+  if (!compiled?.ok || !compiled.bytecode) return false;
+  const targetName = name.value;
+  const targetSource = source.value;
+  try {
+    const isSaved = await onSave(targetName, compiled.bytecode, isRunAfterSave);
+    if (!isSaved) return false;
+    if (name.value === targetName) {
+      savedName.value = targetName;
+      savedSource.value = targetSource;
+    }
+    message.value = isRunAfterSave ? $t('scriptStudio.started') : $t('scriptStudio.saved');
+    await onRefreshList();
+    if (isRunAfterSave) {
+      const entry = scripts.value.find((script) => script.name === targetName);
+      if (!entry || !isScriptActive(entry.state)) flashRan(targetName);
+    }
+    return true;
+  } catch (error) {
+    message.value = getMessageText(error);
+    return false;
+  }
+};
+
+const onRunNamed = async (scriptName: string) => {
+  try {
+    if (!(await onRun(scriptName))) return;
+    message.value = $t('scriptStudio.started');
+    await onRefreshList();
+    const entry = scripts.value.find((script) => script.name === scriptName);
+    if (!entry || !isScriptActive(entry.state)) flashRan(scriptName);
+  } catch (error) {
+    message.value = getMessageText(error);
+  }
+};
+
+const onStopNamed = async (scriptName: string) => {
+  try {
+    if (!(await onStop(scriptName))) return;
+    message.value = $t('scriptStudio.stopped');
+    if (ranName.value === scriptName) ranName.value = null;
+    await onRefreshList();
+  } catch (error) {
+    message.value = getMessageText(error);
+  }
+};
+
+const onToggleRun = async (script: IScriptListItem) => {
+  if (isScriptActive(script.state)) {
+    await onStopNamed(script.name);
+    return;
+  }
+  if (script.name === name.value && isDirty.value) {
+    await onSaveScript(true);
+    return;
+  }
+  if (script.name !== name.value) {
+    if (isDirty.value) {
+      discardAction.value = { type: 'run', name: script.name };
+      return;
+    }
+    await onLoadScript(script.name);
+    if (name.value !== script.name) return;
+  }
+  await onRunNamed(script.name);
+};
+
+const onStopAllScripts = async () => {
+  try {
+    if (!(await onStopAll())) return;
+    message.value = $t('scriptStudio.stopped');
+    ranName.value = null;
+    await onRefreshList();
+  } catch (error) {
+    message.value = getMessageText(error);
+  }
+};
+
+const createNewScript = () => {
+  let index = 1;
+  while (scripts.value.some((script) => script.name === `script${index}`)) index += 1;
+  name.value = `script${index}`;
+  source.value = '';
+  savedSource.value = '';
+  savedName.value = '';
+  resetResult();
+  ranName.value = null;
+  message.value = $t('scriptStudio.newScript');
+  onCompile(true);
+  void nextTick(() => editorRef.value?.focus());
+};
+
+const onNewScript = () => {
+  if (isDirty.value) {
+    discardAction.value = { type: 'new' };
+    return;
+  }
+  createNewScript();
+};
+
+const onAskDelete = (scriptName: string) => {
+  deleteTarget.value = scriptName;
+};
+
+const onConfirmDelete = async () => {
+  const target = deleteTarget.value;
+  if (!target || isBusy.value) return;
+  try {
+    if (!(await onRemove(target))) return;
+    deleteTarget.value = null;
+    message.value = $t('scriptStudio.deleted');
+    if (name.value === target) {
+      const next = scripts.value.find((script) => script.name !== target);
+      if (next) await onLoadScript(next.name);
+      else createNewScript();
+    }
+    await onRefreshList();
+  } catch (error) {
+    message.value = getMessageText(error);
+  }
+};
+
+const scriptNameFromFile = (fileName: string): string => {
+  const base = fileName.replace(/\.[^.]+$/, '').toLowerCase();
+  let candidate = base
+    .replace(/[^a-z0-9_-]/g, '_')
+    .replace(/^[^a-z_]/, '_')
+    .slice(0, SCRIPT_NAME_MAX_LENGTH);
+  if (!isValidScriptName(candidate)) candidate = 'imported';
+  if (scripts.value.some((script) => script.name === candidate)) {
+    let index = 2;
+    let next = candidate;
+    while (scripts.value.some((script) => script.name === next)) {
+      const suffix = String(index);
+      next = `${candidate.slice(0, SCRIPT_NAME_MAX_LENGTH - suffix.length)}${suffix}`;
+      index += 1;
+    }
+    candidate = next;
+  }
+  return candidate;
+};
+
+const applyImported = (importedName: string, text: string) => {
+  name.value = importedName;
+  source.value = text;
+  savedSource.value = '';
+  savedName.value = '';
+  resetResult();
+  ranName.value = null;
+  message.value = $t('scriptStudio.imported');
+  onCompile(true);
+  void nextTick(() => editorRef.value?.focus());
+};
+
+const onImportClick = () => {
+  importInput.value?.click();
+};
+
+const onImportFile = async (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  const text = await file.text();
+  if (!text.trim()) {
+    message.value = $t('scriptStudio.importEmpty');
+    return;
+  }
+  if (isDirty.value) {
+    discardAction.value = { type: 'import', fileName: file.name, source: text };
+    return;
+  }
+  applyImported(scriptNameFromFile(file.name), text);
+};
+
+const runDiscardAction = async () => {
+  const action = discardAction.value;
+  discardAction.value = null;
+  if (!action) return;
+  if (action.type === 'select') await onLoadScript(action.name);
+  else if (action.type === 'run') {
+    await onLoadScript(action.name);
+    if (name.value === action.name) await onRunNamed(action.name);
+  } else if (action.type === 'reload') await onLoadScript(name.value);
+  else if (action.type === 'new') createNewScript();
+  else if (action.type === 'import') applyImported(scriptNameFromFile(action.fileName), action.source);
+};
+
+const onDiscardSave = async () => {
+  if (!(await onSaveScript(false))) return;
+  await runDiscardAction();
+};
+
+const onDiscardDiscard = async () => {
+  await runDiscardAction();
+};
+
+const onDownload = () => {
+  if (!source.value.trim()) return;
+  downloadBlob(source.value, `${name.value || 'script'}.js`, 'text/javascript');
+};
+
+const onRenameSave = (nextName: string) => {
+  if (scripts.value.some((script) => script.name === nextName)) {
+    message.value = $t('scriptStudio.nameTaken');
+    return;
+  }
+  isRenameOpen.value = false;
+  if (nextName === name.value) return;
+  name.value = nextName;
+  message.value = $t('scriptStudio.newScript');
+};
+
+const onClearLogs = () => {
+  logs.value = [];
+};
+
+watch(source, () => {
+  ranName.value = null;
+  void debouncedCompile();
+});
+
+onBeforeUnmount(() => {
+  if (ranTimer) clearTimeout(ranTimer);
+});
+
+onMounted(async () => {
+  const isAvailable = await loadCapabilities();
+  if (!isAvailable) {
+    message.value = $t('scriptStudio.vmUnavailableHint');
+    return;
+  }
+  await onRefreshList();
+  const initial = scripts.value[0];
+  if (initial) await onLoadScript(initial.name);
+});
 </script>
 
 <template>
-  <div>
-    <div class="flex flex-col gap-6 mx-auto">
-      <div class="flex justify-between">
-        <h1>{{ $t('menu.script') }}</h1>
+  <VCard variant="glass" padding="none" class="flex min-w-0 flex-col">
+    <ScriptStudioToolbar
+      :name="name"
+      :is-busy="isBusy"
+      :is-vm-available="isVmAvailable"
+      :is-settings-open="isSettingsOpen"
+      :is-download-available="isDownloadAvailable"
+      :is-dirty="isDirty"
+      @save="onSaveScript(false)"
+      @rename="isRenameOpen = true"
+      @reload="onReloadCurrent"
+      @import="onImportClick"
+      @download="onDownload"
+      @stop-all="onStopAllScripts"
+      @toggle-settings="isSettingsOpen = !isSettingsOpen"
+    />
 
-        <div>
-          <v-button @click="dialogViewDocs = true" variant="ghost">
-            <VIcon name="document" class="size-5" />
-          </v-button>
-        </div>
+    <ScriptStudioMetrics
+      v-if="isSettingsOpen"
+      :metrics="metrics"
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <VButton size="sm" variant="soft" color="gray" @click="isDetailsOpen = true">
+          <VIcon name="list-check" :size="14" />
+          {{ $t('scriptStudio.details') }}
+        </VButton>
+        <VButton
+          size="sm"
+          variant="soft"
+          color="gray"
+          href="https://docs.vuesp.ru/vuesp/scripts/"
+          target="_blank"
+          rel="noreferrer"
+          :title="$t('scriptStudio.scriptDocs')"
+          :aria-label="$t('scriptStudio.scriptDocs')"
+        >
+          <VIcon name="book" :size="14" />
+        </VButton>
       </div>
+    </ScriptStudioMetrics>
 
-      <div
-        class="grid [grid-template-areas:'editor''logs''list'] xl:[grid-template-areas:'list_editor_editor_editor_editor''logs_editor_editor_editor_editor'] xl:grid-rows-[370px_1fr] grid-cols-1 xl:grid-cols-[400px_1fr_1fr_1fr] gap-3 sm:gap-4"
-      >
-        <VCard :title="$t('list')" class="order-2 md:order-1 [grid-area:list]" hover>
-          <template #header>
-            <div class="flex gap-3">
-              <v-button class="size-6" size="none" variant="ghost" :title="$t('export')" :disabled="false" @click="createLink(PATH)">
-                <VIcon name="upload" class="size-4"></VIcon>
-              </v-button>
+    <ScriptStudioTabs
+      :scripts="scripts"
+      :active-name="name"
+      :draft-name="draftName"
+      :is-busy="isBusy"
+      :is-dirty="isDirty"
+      :max-scripts="maxScripts"
+      :ran-name="ranName"
+      @select="onSelectScript"
+      @toggle-run="onToggleRun"
+      @remove="onAskDelete"
+      @create="onNewScript"
+    />
 
-              <v-button class="size-6" size="none" variant="ghost" :title="$t('import')" :disabled="false" @click="onClickUpload()">
-                <VIcon name="download" class="size-4"></VIcon>
-              </v-button>
+    <BytecodeEditor
+      ref="editor"
+      v-model="source"
+      :manifest="manifest"
+      :script-names="scriptNames"
+      :errors="diagnostics"
+      :device-suggestions="suggestions"
+      :line-count="lineCount"
+      :byte-count="byteCount"
+      :stack-max="stackMax"
+    />
 
-              <v-button class="size-6" size="none" variant="ghost" :title="$t('add')" :disabled="false" @click="onAddScriptDialog()">
-                <VIcon name="add" class="size-5"></VIcon>
-              </v-button>
-              <VFile accept=".txt" @change="onUpload($event, PATH)"></VFile>
-            </div>
-          </template>
+    <ScriptStudioLogs :name="name" :logs="logs" @clear="onClearLogs" />
+  </VCard>
 
-          <ul class="overflow-y-auto flex flex-col rounded-md border border-gray-light-10 dark:border-gray-dark-30 bg-gray-light-30 dark:bg-gray-dark-40 p-2 h-36 scrollbar">
-            <li v-for="script of scripts" :key="script.id" class="group text-sm cursor-pointer transition-all flex items-center justify-between hover:opacity-80 px-1" @click="onSelect(script)">
-              <div class="flex items-center gap-2 min-w-0">
-                <span>#{{ script.id }}</span>
-                <span class="truncate">{{ script.name }}</span>
-              </div>
-
-              <div class="group flex items-center gap-1">
-                <v-button
-                  class="size-6"
-                  size="none"
-                  :class="isScriptSave(script) ? 'text-gray-dark-25' : 'text-blue-500 animate-shake'"
-                  :title="$t('save')"
-                  :disabled="isScriptSave(script)"
-                  @click="onSaveScript"
-                  variant="ghost"
-                >
-                  <VIcon name="save" class="size-4"></VIcon>
-                </v-button>
-                <v-button class="size-6" size="none" :title="$t('remove')" @click.stop="onRemove(script)" variant="ghost">
-                  <VIcon name="trash" class="size-4 transition-all"></VIcon>
-                </v-button>
-              </div>
-            </li>
-
-            <li v-if="scripts.length === 0" class="text-sm text-slate-400 italic px-3 py-4 text-center">{{ $t('noScripts') }}</li>
-          </ul>
-
-          <div class="px-2 border-t border-gray-light-10 dark:border-gray-dark-30 text-slate-400 flex justify-between mt-4 text-xs">
-            <span>{{ scripts.length }} {{ $t('script', { count: `${scripts.length}` }) }}</span>
-          </div>
-
-          <div class="mt-4">
-            <div class="flex items-center justify-between">
-              <h3 class="text-lg font-semibold text-gray-dark-30 dark:text-white/90 mb-2">{{ $t('slots') }}</h3>
-
-              <div class="flex gap-2">
-                <v-button class="size-6" variant="ghost" size="none" :disabled="!currentSlot?.active" @click="onStopScript">
-                  <VIcon name="stop-circle" class="size-5"></VIcon>
-                </v-button>
-
-                <v-button class="size-6" variant="ghost" size="none" :disabled="!currentSlot?.text" @click="onRemoveScript">
-                  <VIcon name="close" class="size-5"></VIcon>
-                </v-button>
-
-                <v-button class="size-6" variant="ghost" size="none" :title="$t('update')" @click="onUpdateScript">
-                  <VIcon name="refresh" class="size-5"></VIcon>
-                </v-button>
-
-                <v-button class="size-6" variant="ghost" size="none" :title="$t('stop')" :disabled="!slotInfo.used" @click="onStopScriptAll">
-                  <VIcon name="stop-circle" class="size-5"></VIcon>
-                </v-button>
-              </div>
-            </div>
-
-            <ul class="flex flex-wrap gap-1 mb-2">
-              <li v-for="slot in main.slots" :key="slot.index" class="group text-sm transition-all flex items-center rounded">
-                <VTooltip>
-                  <template #activator>
-                    <v-button class="px-0! rounded-none" :class="getColorSlot(slot)" size="none" @click="onSlot(slot)" variant="none">
-                      <div class="flex-[0_0_8px] h-4 w-2"></div>
-                    </v-button>
-                  </template>
-                  <template #default="{ show }">
-                    <div v-if="show" class="text-sm absolute bottom-full left-0 bg-white-main px-3 py-2 rounded shadow-nav z-5 w-50 bg-white dark:bg-gray-dark-30">
-                      <div class="text-slate-400">{{ slot?.id === 255 ? '' : `id:${slot?.id}` }} ({{ slot.active ? 'active' : slot.handler ? 'event' : slot?.id === 255 ? 'empty' : 'stopped' }})</div>
-
-                      <p>{{ slot?.text }}</p>
-                    </div>
-                  </template>
-                </VTooltip>
-              </li>
-            </ul>
-          </div>
-
-          <div class="px-2 border-t border-gray-light-10 dark:border-gray-dark-30 text-slate-400 flex text-xs">
-            <span>{{ `${$t('total')}: ${slotInfo.total} ${$t('used')}: ${slotInfo.used}` }}</span>
-          </div>
-        </VCard>
-
-        <VCard :title="`${$t('editor')}  ${selectedScript?.name ? selectedScript?.name : ''}`" class="order-1 [grid-area:editor]" hover>
-          <template #header>
-            <div class="flex gap-3">
-              <v-button
-                color="green"
-                variant="soft"
-                class="size-6"
-                size="none"
-                :title="$t('run')"
-                :disabled="!Boolean(content.trim()) || !selectedScript?.name"
-                @click="onRunScript()"
-              >
-                <VIcon name="play-circle" class="size-4" />
-              </v-button>
-
-              <v-select :items="examples" @change="onExample">
-                <template #activator="{ on }">
-                  <v-button class="size-6" size="none" :disabled="!selectedScript" @click="on.click" variant="ghost">
-                    <VIcon name="file-list" class="size-4"></VIcon>
-                  </v-button>
-                </template>
-              </v-select>
-            </div>
-          </template>
-
-          <div class="flex-auto bg-gray-light-30 dark:bg-gray-dark-40 dark:border-gray-dark-30 w-full overflow-auto scrollbar h-50 xl:h-[calc(100dvh-300px)]">
-            <ScriptEditor v-if="selectedScript?.name" v-model="content" class="h-full w-full overflow-auto scrollbar" :suggestions="suggestions"></ScriptEditor>
-            <p v-else class="text-gray-dark-25 ms-3 text-center mt-4">{{ $t('selectScript') }}</p>
-          </div>
-
-          <div class="text-sm border-t border-gray-light-10 dark:border-gray-dark-30 text-slate-400 flex flex-wrap justify-between mt-4">
-            <span>
-              <i class="far fa-file-alt mr-1"></i>
-              {{ `${$t('length')}: ${normalizeScript(content)?.length || 0}` }}
-            </span>
-          </div>
-        </VCard>
-
-        <VCard :title="$t('logs')" class="order-1 [grid-area:logs]" hover>
-          <template #header>
-            <v-button class="size-6 opacity-60 hover:opacity-100" size="none" @click="logs = []" variant="ghost">
-              <VIcon name="eraser" class="size-5 text-gray-dark-25"></VIcon>
-            </v-button>
-          </template>
-
-          <ul
-            ref="container"
-            class="overflow-y-auto flex flex-col rounded-md border border-gray-light-10 dark:border-gray-dark-30 bg-gray-light-30 dark:bg-gray-dark-40 p-4 max-h-50 min-h-50 scrollbar"
-            @mouseenter="onHover(true)"
-            @mouseleave="onHover(false)"
-          >
-            <li v-for="(log, idx) in logs" :key="idx" class="py-0.5 flex items-start gap-2 border-b border-slate-600/50 last:border-0 text-sm">
-              <span class="text-slate-400 whitespace-nowrap">{{ log.time }}</span>
-              <span>
-                {{ log.text }}
-              </span>
-            </li>
-            <li v-if="logs.length === 0" class="text-sm text-slate-400 italic px-3 py-4 text-center">{{ $t('noLogs') }}</li>
-          </ul>
-        </VCard>
-      </div>
-    </div>
-
-    <v-dialog v-if="dialogAdd" size="sm" :title="`${$t('add')} #${idScript}`" @close="dialogAdd = false">
-      <ScriptDialog :idScript="idScript" @add="addScript" @close="dialogAdd = false" />
-    </v-dialog>
-
-    <v-dialog v-if="dialogViewDocs" size="lg" @close="dialogViewDocs = false">
-      <ScriptViewDocs class="min-h-100" />
-    </v-dialog>
-  </div>
+  <ScriptDetailsDialog v-if="isDetailsOpen" :disassembly="result?.disassembly ?? ''" :hex="hex" @close="isDetailsOpen = false" />
+  <ScriptDeleteDialog v-if="deleteTarget" :name="deleteTarget" :is-busy="isBusy" @confirm="onConfirmDelete" @close="deleteTarget = null" />
+  <ScriptRenameDialog v-if="isRenameOpen" :name="name" :is-busy="isBusy" @save="onRenameSave" @close="isRenameOpen = false" />
+  <ScriptDiscardDialog v-if="discardAction" @save="onDiscardSave" @discard="onDiscardDiscard" @cancel="discardAction = null" />
+  <input ref="importInput" type="file" accept=".js,.txt,.vjs" class="hidden" @change="onImportFile" />
 </template>
