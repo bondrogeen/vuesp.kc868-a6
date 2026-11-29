@@ -92,6 +92,34 @@
     "pathExist": "The path {path} does not exist.",
     "shortPress": "Supports short press, long press, and hold event handling"
   },
+  "gpio": {
+    "settings": "GPIO {gpio} settings",
+    "service": "Service",
+    "disabled": "Disabled",
+    "button": "Button",
+    "more": "More",
+    "onlyInput": "input only",
+    "onlyOutput": "output only",
+    "high": "HIGH",
+    "low": "LOW",
+    "unsaved": "You have unsaved changes",
+    "noChanges": "No changes",
+    "applyHint": "Mode and interrupt changes take effect after Save and reboot.",
+    "restoreConfirm": "Delete saved port settings and restore defaults?",
+    "empty": "No ports found",
+    "emptyHint": "Check the device connection and reload the page.",
+    "ports": "{count} port | {count} ports",
+    "mode": {
+      "input": "Input without pull-up",
+      "inputPullup": "Input with internal pull-up",
+      "output": "Digital output",
+      "outputOpenDrain": "Open-drain output",
+      "pwm": "PWM 0–255",
+      "onewire": "Dallas/OneWire bus",
+      "adc": "Analog input 0–4095",
+      "dac": "Analog output 0–255"
+    }
+  },
   "menu": {
     "home": "Home",
     "dashboard": "Dashboard",

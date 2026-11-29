@@ -29,6 +29,8 @@ declare module 'vue' {
   // declare them as props, so they are allowed globally.
   export interface ComponentCustomProps {
     'aria-label'?: string;
+    'aria-expanded'?: boolean | 'true' | 'false';
+    'aria-controls'?: string;
   }
 }
 
