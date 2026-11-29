@@ -71,6 +71,21 @@ static void testWrites() {
   expect(strcmp(device.message, "abcdefg") == 0, "string truncated and terminated");
 }
 
+static void testPolicy() {
+  DataValue value;
+  memset(&value, 0, sizeof(value));
+  value.floatVal = 30.0f;
+  expect(!dataRegistry.access("$fake.temperature", KIND_FLOAT, value, true),
+         "read-only field rejects write");
+
+  expect(!dataRegistry.access("$fake.unknown", KIND_UINT, value, false),
+         "unknown field rejected");
+  expect(!dataRegistry.access("$other.analog", KIND_UINT, value, false),
+         "unknown struct rejected");
+  expect(!dataRegistry.access("$fake", KIND_UINT, value, false),
+         "path without field rejected");
+}
+
 static void testDeviceSchema() {
   static Device schemaDevice = {};
   schemaDevice.analog = 7;
@@ -141,21 +156,6 @@ static void testInfoSchema() {
   value.uintVal = 1;
   expect(!dataRegistry.access("$info.freeHeap", KIND_UINT, value, true),
          "info field is read-only");
-}
-
-static void testPolicy() {
-  DataValue value;
-  memset(&value, 0, sizeof(value));
-  value.floatVal = 30.0f;
-  expect(!dataRegistry.access("$fake.temperature", KIND_FLOAT, value, true),
-         "read-only field rejects write");
-
-  expect(!dataRegistry.access("$fake.unknown", KIND_UINT, value, false),
-         "unknown field rejected");
-  expect(!dataRegistry.access("$other.analog", KIND_UINT, value, false),
-         "unknown struct rejected");
-  expect(!dataRegistry.access("$fake", KIND_UINT, value, false),
-         "path without field rejected");
 }
 
 int main() {

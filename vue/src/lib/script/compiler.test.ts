@@ -6,7 +6,7 @@ import { decompile } from './decompiler.ts';
 import { readContainer } from './container.ts';
 import { DEFAULT_MANIFEST } from './types.ts';
 import { BYTECODE_EXAMPLES } from './examples.ts';
-import type { CompileError, CompileResult } from './types.ts';
+import type { CapabilityManifest, CompileError, CompileResult } from './types.ts';
 
 function errorsText(errors: readonly CompileError[]): string {
   return errors.map((err) => `${err.code}@${err.pos.line}:${err.pos.column} ${err.message}`).join('\n');
@@ -18,13 +18,28 @@ function ok(result: CompileResult): Uint8Array {
   return result.bytecode;
 }
 
-function roundTrip(source: string): { first: CompileResult; source: string; second: CompileResult } {
-  const first = compile(source);
+const constantsManifest: CapabilityManifest = {
+  ...DEFAULT_MANIFEST,
+  constants: [
+    { name: 'DEF_UDP_TEXT', type: 'int', value: 0, group: 'udp', description: 'Text, 31 chars max' },
+    { name: 'DEF_UDP_INT', type: 'int', value: 1, group: 'udp', description: 'int32' },
+    { name: 'DEF_UDP_UINT', type: 'int', value: 2, group: 'udp', description: 'uint32' },
+    { name: 'DEF_UDP_FLOAT', type: 'int', value: 3, group: 'udp', description: 'float32' },
+    { name: 'DEF_UDP_BYTES', type: 'int', value: 4, group: 'udp', description: 'Bytes, 64 max' },
+  ],
+  constantArgs: { udpData: ['udp'] },
+};
+
+function roundTrip(
+  source: string,
+  manifest: CapabilityManifest = DEFAULT_MANIFEST,
+): { first: CompileResult; source: string; second: CompileResult } {
+  const first = compile(source, { manifest });
   const bytecode = ok(first);
-  const decoded = decompile(bytecode, { manifest: DEFAULT_MANIFEST });
+  const decoded = decompile(bytecode, { manifest });
   assert.ok(decoded.ok, errorsText(decoded.errors));
   assert.ok(decoded.source !== undefined);
-  const second = compile(decoded.source);
+  const second = compile(decoded.source, { manifest });
   const secondBytes = ok(second);
   const withoutHash = (bytes: Uint8Array) => {
     const copy = Array.from(bytes);
@@ -51,6 +66,61 @@ test('device data fields read and write', () => {
   const result = roundTrip("$device.message = 'ok';\n$u0 = $device.analog;");
   assert.match(result.source, /\$device\.message = 'ok';/);
   assert.match(result.source, /\$u0 = \$device\.analog;/);
+});
+
+test('udpData receives the event type', () => {
+  const result = roundTrip(
+    "on('udp', (peer, type, size) => {\n  log(peer, type, size, udpData(type));\n});",
+    constantsManifest,
+  );
+  assert.match(result.source, /on\('udp'/);
+  assert.match(result.source, /udpData\(type\)/);
+});
+
+test('udpData constant compiles to the same bytecode as its value', () => {
+  const constant = compile('$u0 = udpData(DEF_UDP_UINT);', { manifest: constantsManifest });
+  const literal = compile('$u0 = udpData(2);', { manifest: constantsManifest });
+  const withoutHash = (bytes: Uint8Array) => {
+    const copy = Array.from(bytes);
+    for (let i = 20; i < 28; i++) copy[i] = 0;
+    return copy;
+  };
+  assert.deepEqual(withoutHash(ok(constant)), withoutHash(ok(literal)));
+});
+
+test('udpData decompiles its argument back to a constant', () => {
+  const result = roundTrip('$u0 = udpData(2);', constantsManifest);
+  assert.match(result.source, /udpData\(DEF_UDP_UINT\)/);
+});
+
+test('string, float and bool constants round-trip', () => {
+  const manifest: CapabilityManifest = {
+    ...DEFAULT_MANIFEST,
+    constants: [
+      { name: 'DEF_MODE_AUTO', type: 'string', value: 'auto', description: 'Auto' },
+      { name: 'DEF_TEMP_MAX', type: 'float', value: 25.5, description: '°C' },
+      { name: 'DEF_ON', type: 'bool', value: true, description: '1' },
+    ],
+  };
+  const result = roundTrip(
+    "$s0 = DEF_MODE_AUTO;\n$f0 = DEF_TEMP_MAX;\n$u0 = DEF_ON;",
+    manifest,
+  );
+  assert.match(result.source, /DEF_MODE_AUTO/);
+  assert.match(result.source, /DEF_TEMP_MAX/);
+  assert.match(result.source, /DEF_ON/);
+});
+
+test('unknown constant is rejected', () => {
+  const result = compile('$u0 = DEF_MISSING;', { manifest: constantsManifest });
+  assert.equal(result.ok, false);
+  assert.equal(result.errors[0]?.code, 'E_UNKNOWN_CONSTANT');
+});
+
+test('udp send accepts text, number, array and a hex peer id', () => {
+  const result = roundTrip("udp($p13, 'hi');\nudp($p13, 42);\nudp($p13, $a0);\nudp(0x00C49279, 1);");
+  assert.match(result.source, /udp\(\$p13, 'hi'\);/);
+  assert.match(result.source, /udp\(12882553, 1\);/);
 });
 
 test('read-only info field is rejected on write', () => {

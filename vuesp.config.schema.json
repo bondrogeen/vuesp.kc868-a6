@@ -136,6 +136,12 @@
       "type": "object",
       "title": "Железо",
       "properties": {
+        "oneWireBuses": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "default": 2
+        },
         "pins": {
           "type": "array",
           "items": {
@@ -540,7 +546,8 @@
                   "float",
                   "string",
                   "array",
-                  "none"
+                  "none",
+                  "any"
                 ]
               },
               "description": {

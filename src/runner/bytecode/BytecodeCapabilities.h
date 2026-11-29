@@ -13,7 +13,8 @@ enum ValueKind : uint8_t {
   VALUE_FLOAT = 2,
   VALUE_STRING = 3,
   VALUE_ARRAY = 4,
-  VALUE_NONE = 5
+  VALUE_NONE = 5,
+  VALUE_ANY = 6
 };
 
 struct FunctionSpec {

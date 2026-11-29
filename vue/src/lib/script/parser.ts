@@ -393,11 +393,7 @@ export class Parser {
         return { kind: 'dataVar', name: token.value, pos: token.pos };
       }
       if (!this.at('(')) {
-        throw new ScriptError(
-          'E_SYNTAX',
-          `expected '(' after function '${token.value}'`,
-          this.peek().pos,
-        );
+        return { kind: 'constant', name: token.value, pos: token.pos };
       }
       return this.parseCall(token);
     }

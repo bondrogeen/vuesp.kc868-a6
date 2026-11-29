@@ -31,6 +31,8 @@ const char* valueKindName(uint8_t kind) {
       return "string";
     case VALUE_ARRAY:
       return "array";
+    case VALUE_ANY:
+      return "any";
     default:
       return "none";
   }

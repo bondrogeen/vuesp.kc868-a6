@@ -55,7 +55,7 @@ try {
     name: fn.name,
     min: fn.minArgs,
     max: fn.maxArgs,
-    ret: ['int', 'uint', 'float', 'string', 'array', 'none'][fn.ret] ?? 'int',
+    ret: ['int', 'uint', 'float', 'string', 'array', 'none', 'any'][fn.ret] ?? 'int',
     description: fn.description,
   }));
 

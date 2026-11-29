@@ -210,8 +210,8 @@ export const installDemoRuntime = (): void => {
 			data: Array.from({ length: 256 }, (_, index) => Math.round(24 + 4 * Math.sin(index / 9))),
 		},
 		dallas: [
-			{ command: 0, subCommand: 0, address: [0x28, 0xaa, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66], temp: 23.4 },
-			{ command: 1, subCommand: 0, address: [0x28, 0xbb, 0x11, 0x22, 0x33, 0x44, 0x55, 0x77], temp: 18.7 },
+			{ command: 0, index: 0, gpio: 32, address: [0x28, 0xaa, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66], temp: 23.4 },
+			{ command: 1, index: 1, gpio: 32, address: [0x28, 0xbb, 0x11, 0x22, 0x33, 0x44, 0x55, 0x77], temp: 18.7 },
 		],
 		ports: new Map<number, Record<string, unknown>>([
 			[2, buildPort(2, { mode: PORT.INPUT_PULLUP, value: 1, interrupt: 2, isButton: 1 })],

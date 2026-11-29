@@ -1843,6 +1843,33 @@ bool BytecodeVM::emitToHandler(int8_t scriptIndex, uint8_t handlerIndex, uint8_t
   return true;
 }
 
+bool BytecodeVM::hasActiveEventHandler(uint8_t eventId) const {
+  for (uint8_t i = 0; i < kMaxContexts; i++) {
+    const Context& ctx = _contexts[i];
+    if (!ctx.active || !ctx.handler) continue;
+    if (ctx.scriptIndex >= kMaxScripts || !_scripts[ctx.scriptIndex].used) continue;
+    HandlerRef handlerRef;
+    if (!getHandler(_scripts[ctx.scriptIndex].view, ctx.handlerIndex, handlerRef)) {
+      continue;
+    }
+    if (handlerRef.eventId == eventId) return true;
+  }
+  return false;
+}
+
+bool BytecodeVM::hasEventHandler(uint8_t eventId) const {
+  for (uint8_t s = 0; s < kMaxScripts; s++) {
+    if (!_scripts[s].used) continue;
+    const ContainerView& view = _scripts[s].view;
+    for (uint16_t h = 0; h < view.header.handlerCount; h++) {
+      HandlerRef handler;
+      if (!getHandler(view, h, handler)) continue;
+      if (handler.eventId == eventId) return true;
+    }
+  }
+  return false;
+}
+
 bool BytecodeVM::emitEvent(uint8_t eventId, uint8_t paramCount, const int32_t* params) {
   bool started = false;
   for (uint8_t s = 0; s < kMaxScripts; s++) {

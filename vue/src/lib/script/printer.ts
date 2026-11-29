@@ -102,6 +102,7 @@ export function printExpr(expr: Expr, minPrecedence = 0): string {
       break;
     case 'var':
     case 'dataVar':
+    case 'constant':
       text = expr.name;
       break;
     case 'unary':

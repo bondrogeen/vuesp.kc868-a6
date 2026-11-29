@@ -18,12 +18,14 @@ import {
 import BytecodeEditor from '@/components/BytecodeEditor.vue';
 
 import { useLocale } from '@/composables/useLocale';
+import { CMD, KEY } from '@/generated/protocol';
 import { useStore } from '@/composables/useStore';
 import { useBytecodeCompile } from '@/composables/script/useBytecodeCompile';
 import { useBytecodeScripts } from '@/composables/script/useBytecodeScripts';
 import { useLogs } from '@/composables/script/useLogs';
 import { useProjectConfig } from '@/composables/useProjectConfig';
 import type { IRuntimeMetric, IScriptListItem } from '@/types';
+import type { IArgumentCompletion, IArgumentValue } from '@/lib/script/editor';
 import {
   SCRIPT_STATE,
   downloadBlob,
@@ -38,11 +40,11 @@ import {
 
 
 const { $t } = useLocale();
-const { suggestions, message: wsMessage } = useStore();
+const { main, suggestions, constants, message: wsMessage, wsSend, isInit } = useStore();
 const { logs } = useLogs(wsMessage);
 const projectConfig = useProjectConfig();
 
-const { manifest, result, isVmAvailable, diagnostics, hex, stackMax, byteCount, loadCapabilities, compileSource, resetResult, getSourceLines } = useBytecodeCompile();
+const { manifest, result, isVmAvailable, diagnostics, hex, stackMax, byteCount, loadCapabilities, compileSource, resetResult, getSourceLines } = useBytecodeCompile(constants);
 
 const { scripts, runtime, isBusy, onRefresh, onSave, onRemove, onRun, onStop, onStopAll, onLoad } = useBytecodeScripts(manifest);
 
@@ -71,6 +73,60 @@ const currentEntry = computed(() => scripts.value.find((script) => script.name =
 const isDirty = computed(() => source.value !== savedSource.value || name.value !== savedName.value);
 const draftName = computed(() => (currentEntry.value ? null : name.value));
 const scriptNames = computed(() => scripts.value.map((script) => script.name));
+
+const formatIp = (value: number): string =>
+  [0, 8, 16, 24].map((shift) => (value >>> shift) & 0xff).join('.');
+
+const peers = computed<IArgumentValue[]>(() => {
+  if (!projectConfig.features.discovery) return [];
+  const ownId = main.value.info.id;
+  return Object.values(main.value.discovery)
+    .filter((peer) => peer.id && peer.status === 1 && peer.id !== ownId)
+    .sort((a, b) => a.id - b.id)
+    .map((peer) => {
+      const label = `0x${peer.id.toString(16).toUpperCase().padStart(8, '0')}`;
+      return {
+        label,
+        insert: label,
+        detail: `${formatIp(peer.ip)} · online`,
+        match: `${peer.id} ${label}`,
+        kind: 'peer' as const,
+      };
+    });
+});
+
+const hexByte = (value: number): string => value.toString(16).padStart(2, '0');
+
+const dallasSensors = computed<IArgumentValue[]>(() =>
+  Object.values(main.value.dallas)
+    .slice()
+    .sort((a, b) => a.index - b.index)
+    .map((sensor) => {
+      const address = sensor.address.map(hexByte).join('');
+      return {
+        label: `#${sensor.index} · GPIO${sensor.gpio} · ${address.toUpperCase()}`,
+        insert: `'${address}'`,
+        detail: `${sensor.temp.toFixed(1)} °C`,
+        match: `${sensor.index} ${sensor.gpio} ${address}`,
+        kind: 'sensor' as const,
+      };
+    }),
+);
+
+const argumentCompletions = computed<IArgumentCompletion[]>(() => [
+  { functionName: 'udp', argIndex: 0, items: peers.value },
+  { functionName: 'ds', argIndex: 0, items: dallasSensors.value },
+]);
+
+const requestPeers = () => {
+  if (!projectConfig.features.discovery) return;
+  wsSend(KEY.DISCOVERY, { command: CMD.GET });
+  wsSend(KEY.INFO);
+};
+
+watch(isInit, (ready) => {
+  if (ready) requestPeers();
+}, { immediate: true });
 const isDownloadAvailable = computed(() => Boolean(source.value.trim()));
 const lineCount = computed(() => getSourceLines(source.value));
 const maxScripts = computed(() => manifest.value.maxScripts ?? projectConfig.maxSavedScripts);
@@ -399,6 +455,7 @@ onBeforeUnmount(() => {
 });
 
 onMounted(async () => {
+  requestPeers();
   const isAvailable = await loadCapabilities();
   if (!isAvailable) {
     message.value = $t('scriptStudio.vmUnavailableHint');
@@ -473,6 +530,7 @@ onMounted(async () => {
       :script-names="scriptNames"
       :errors="diagnostics"
       :device-suggestions="suggestions"
+      :argument-completions="argumentCompletions"
       :line-count="lineCount"
       :byte-count="byteCount"
       :stack-max="stackMax"

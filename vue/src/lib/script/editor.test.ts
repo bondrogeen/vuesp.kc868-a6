@@ -2,10 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DEFAULT_MANIFEST } from './types.ts';
+import type { CapabilityManifest } from './types.ts';
 import { computeErrorRanges, getCompletions, highlightBytecode, normalizeSuggestionInsert } from './editor.ts';
 import type { ISuggestion } from 'vuesp-components/types';
 
 const manifest = DEFAULT_MANIFEST;
+
+const constantsManifest: CapabilityManifest = {
+  ...DEFAULT_MANIFEST,
+  constants: [
+    { name: 'DEF_UDP_TEXT', type: 'int', value: 0, group: 'udp', description: 'Text, 31 chars max' },
+    { name: 'DEF_UDP_INT', type: 'int', value: 1, group: 'udp', description: 'int32' },
+    { name: 'DEF_UDP_UINT', type: 'int', value: 2, group: 'udp', description: 'uint32' },
+    { name: 'DEF_UDP_FLOAT', type: 'int', value: 3, group: 'udp', description: 'float32' },
+    { name: 'DEF_UDP_BYTES', type: 'int', value: 4, group: 'udp', description: 'Bytes, 64 max' },
+  ],
+  constantArgs: { udpData: ['udp'] },
+};
 const scripts = ['boot', 'blink', 'display', 'chain'];
 
 function labels(input: string, caret = input.length, force = false): string[] {
@@ -83,6 +96,123 @@ test('device fields are suggested as data paths', () => {
   assert.ok(items.includes('$device.message'));
   assert.ok(items.includes('$device.now'));
   assert.ok(!items.includes('$display'));
+});
+
+const peers = [
+  { label: '0x00C49279', insert: '0x00C49279', detail: '192.168.11.46 · online', match: '12882553 0x00C49279', kind: 'peer' as const },
+  { label: '0x00DA129B', insert: '0x00DA129B', detail: '192.168.11.132 · online', match: '14291611 0x00DA129B', kind: 'peer' as const },
+];
+
+const sensors = [
+  {
+    label: '#0 · GPIO32 · 28FF641E0B1601',
+    insert: "'28ff641e0b1601'",
+    detail: '23.5 °C',
+    match: '0 32 28ff641e0b1601',
+    kind: 'sensor' as const,
+  },
+  {
+    label: '#1 · GPIO32 · 28FF641E0B1602',
+    insert: "'28ff641e0b1602'",
+    detail: '21.0 °C',
+    match: '1 32 28ff641e0b1602',
+    kind: 'sensor' as const,
+  },
+];
+
+const argumentCompletions = [
+  { functionName: 'udp', argIndex: 0, items: peers },
+  { functionName: 'ds', argIndex: 0, items: sensors },
+];
+
+test('udp first argument suggests discovered peers', () => {
+  const source = 'udp(';
+  const result = getCompletions(source, source.length, manifest, scripts, false, [], argumentCompletions);
+  assert.ok(result);
+  assert.ok(result.items.some((item) => item.kind === 'peer' && item.insert === '0x00C49279'));
+  assert.ok(result.items.every((item) => item.kind === 'peer'));
+});
+
+test('udp peer completion filters and replaces the whole id', () => {
+  const source = 'udp(0x00C4';
+  const result = getCompletions(source, source.length, manifest, scripts, false, [], argumentCompletions);
+  assert.ok(result);
+  assert.equal(result.start, 4);
+  assert.equal(result.end, source.length);
+  assert.ok(result.items.some((item) => item.insert === '0x00C49279'));
+  assert.ok(!result.items.some((item) => item.insert === '0x00DA129B'));
+});
+
+test('ds first argument suggests Dallas sensors and inserts the address', () => {
+  const source = 'ds(';
+  const result = getCompletions(source, source.length, manifest, scripts, false, [], argumentCompletions);
+  assert.ok(result);
+  assert.ok(result.items.some((item) => item.kind === 'sensor' && item.insert === "'28ff641e0b1601'"));
+  assert.ok(result.items.some((item) => item.label.includes('GPIO32')));
+});
+
+test('ds sensor completion filters by index and replaces the argument', () => {
+  const source = "ds('28ff641e0b1601";
+  const result = getCompletions(source, source.length, manifest, scripts, false, [], argumentCompletions);
+  assert.ok(result);
+  assert.equal(result.start, 3);
+  assert.equal(result.end, source.length);
+  assert.ok(result.items.some((item) => item.insert === "'28ff641e0b1601'"));
+  assert.ok(!result.items.some((item) => item.insert === "'28ff641e0b1602'"));
+});
+
+test('nested ds inside udp selects the right argument provider', () => {
+  const source = "udp(0x00C49279, ds(";
+  const result = getCompletions(source, source.length, manifest, scripts, false, [], argumentCompletions);
+  assert.ok(result);
+  assert.ok(result.items.some((item) => item.kind === 'sensor'));
+});
+
+test('ds helpers and count are suggested from the manifest', () => {
+  assert.ok(labels('dsC').includes('dsCount'));
+  assert.ok(labels('ds').includes('ds'));
+});
+
+test('udpData is suggested and old helpers are gone', () => {
+  assert.ok(labels('udpD').includes('udpData'));
+  assert.ok(!labels('udpT').includes('udpText'));
+  assert.ok(!labels('udpI').includes('udpInt'));
+  assert.ok(!labels('udpB').includes('udpByte'));
+});
+
+test('constants are suggested with short details', () => {
+  const result = getCompletions('DEF_', 4, constantsManifest, scripts);
+  assert.ok(result);
+  assert.ok(result.items.some((item) => item.label === 'DEF_UDP_TEXT'));
+  assert.ok(result.items.some((item) => item.detail === 'Text, 31 chars max'));
+  assert.ok(result.items.every((item) => item.kind === 'constant'));
+});
+
+test('udpData argument suggests the udp constants', () => {
+  const source = 'udpData(';
+  const result = getCompletions(source, source.length, constantsManifest, scripts);
+  assert.ok(result);
+  assert.equal(result.start, 8);
+  assert.equal(result.end, source.length);
+  assert.ok(result.items.some((item) => item.kind === 'constant' && item.insert === 'DEF_UDP_UINT'));
+  assert.ok(result.items.every((item) => item.kind === 'constant'));
+});
+
+test('udpData numeric argument filters and inserts a constant name', () => {
+  const source = 'udpData(2';
+  const result = getCompletions(source, source.length, constantsManifest, scripts);
+  assert.ok(result);
+  assert.ok(result.items.some((item) => item.insert === 'DEF_UDP_UINT'));
+  assert.ok(!result.items.some((item) => item.insert === 'DEF_UDP_TEXT'));
+});
+
+test('constants are highlighted', () => {
+  const html = highlightBytecode('$u0 = DEF_UDP_UINT;', constantsManifest);
+  assert.match(html, /text-green-dark-55/);
+});
+
+test('udp event is suggested after on', () => {
+  assert.ok(labels("on('u").includes('udp'));
 });
 
 test('info fields are suggested as data paths', () => {

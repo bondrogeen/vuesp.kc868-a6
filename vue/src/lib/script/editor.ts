@@ -10,7 +10,10 @@ export type CompletionKind =
   | 'event'
   | 'slot'
   | 'data'
-  | 'script';
+  | 'script'
+  | 'peer'
+  | 'sensor'
+  | 'constant';
 
 export interface CompletionItem {
   readonly label: string;
@@ -21,6 +24,20 @@ export interface CompletionItem {
   readonly signature?: string;
   readonly description?: string;
   readonly params?: readonly string[];
+}
+
+export interface IArgumentValue {
+  readonly label: string;
+  readonly insert: string;
+  readonly detail: string;
+  readonly match?: string;
+  readonly kind?: CompletionKind;
+}
+
+export interface IArgumentCompletion {
+  readonly functionName: string;
+  readonly argIndex: number;
+  readonly items: readonly IArgumentValue[];
 }
 
 export interface ISuggestionInsert {
@@ -169,6 +186,7 @@ const TOKEN_CLASS: Record<string, string> = {
   variable: 'text-cyan-dark-30 dark:text-cyan-light-40',
   data: 'text-cyan-dark-30 dark:text-cyan-light-40',
   function: 'text-blue-600 dark:text-blue-400',
+  constant: 'text-green-dark-55 dark:text-green-light-25',
   event: 'text-amber-dark-75 dark:text-amber-light-45',
   operator: 'text-amber-dark-40',
   punctuation: 'text-gray-dark-30 dark:text-gray-light-10',
@@ -236,6 +254,7 @@ export function highlightBytecode(
     if (suggestion.type === 'event') events.add(suggestion.label);
   }
   const dataVars = new Set((manifest.dataVars ?? []).map((item) => item.name));
+  const constants = new Set((manifest.constants ?? []).map((item) => item.name));
   const locals = new Set<string>();
   const handlerRe = /on\s*\(\s*(['"])[^'"]*\1\s*,\s*\(([^)]*)\)\s*=>/g;
   for (const match of source.matchAll(handlerRe)) {
@@ -266,6 +285,7 @@ export function highlightBytecode(
       kind = dataVars.has(text) ? 'data' : 'variable';
     } else if (first === '_' || (first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z')) {
       if (locals.has(text)) kind = 'variable';
+      else if (constants.has(text)) kind = 'constant';
       else if (functions.has(text) || BUILTINS.some((item) => item.name === text)) kind = 'function';
       else if (keywords.has(text)) kind = 'keyword';
       else if (events.has(text)) kind = 'event';
@@ -452,6 +472,79 @@ export function normalizeSuggestionInsert(suggestion: ISuggestion): ISuggestionI
   return { insert: text, caret };
 }
 
+interface ICallContext {
+  readonly name: string;
+  readonly argIndex: number;
+}
+
+function callContextAt(source: string): ICallContext | null {
+  const stack: ICallContext[] = [];
+  let quote = '';
+  let lineComment = false;
+  let blockComment = false;
+
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    const next = source[i + 1];
+
+    if (lineComment) {
+      if (char === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (char === '*' && next === '/') {
+        blockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (quote) {
+      if (char === '\\') {
+        i++;
+        continue;
+      }
+      if (char === quote) quote = '';
+      continue;
+    }
+    if (char === '/' && next === '/') {
+      lineComment = true;
+      i++;
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      blockComment = true;
+      i++;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+
+    if (char === '(') {
+      let cursor = i - 1;
+      while (cursor >= 0 && /\s/.test(source[cursor])) cursor--;
+      const end = cursor;
+      while (cursor >= 0 && /[A-Za-z0-9_$]/.test(source[cursor])) cursor--;
+      const name = cursor < end ? source.slice(cursor + 1, end + 1) : '';
+      stack.push({ name, argIndex: 0 });
+      continue;
+    }
+    if (char === ',' && stack.length > 0) {
+      stack[stack.length - 1] = {
+        ...stack[stack.length - 1],
+        argIndex: stack[stack.length - 1].argIndex + 1,
+      };
+      continue;
+    }
+    if (char === ')' && stack.length > 0) {
+      stack.pop();
+    }
+  }
+
+  return stack.length > 0 ? stack[stack.length - 1] : null;
+}
+
 export function getCompletions(
   source: string,
   caret: number,
@@ -459,6 +552,7 @@ export function getCompletions(
   scriptNames: readonly string[],
   force = false,
   suggestions: readonly ISuggestion[] = [],
+  argumentCompletions: readonly IArgumentCompletion[] = [],
 ): CompletionResult | null {
   const before = source.slice(0, caret);
 
@@ -519,6 +613,65 @@ export function getCompletions(
     return sorted.length > 0 ? { items: sorted, start, end: range.end } : null;
   }
 
+  const call = callContextAt(before);
+  if (call) {
+    const constantGroup = manifest.constantArgs?.[call.name]?.[call.argIndex];
+    if (constantGroup) {
+      const valueRange = rangeAt(source, caret, (char) => /[A-Za-z0-9_$.'"-]/.test(char));
+      const typed = valueRange.text.replace(/^['"]|['"]$/g, '');
+      const lower = typed.toLowerCase();
+      const normalize = (entry: string): string =>
+        entry.replace(/^['"]|['"]$/g, '').toLowerCase();
+      const constants = (manifest.constants ?? []).filter(
+        (item) => item.group === constantGroup,
+      );
+      const items = constants
+        .filter((item) => {
+          if (!typed) return true;
+          return [item.name, String(item.value), item.type, item.description ?? '']
+            .some((entry) => normalize(entry).startsWith(lower));
+        })
+        .map<CompletionItem>((item) => ({
+          label: item.name,
+          detail: item.description ?? `${item.value} · ${item.type}`,
+          description: item.description,
+          kind: 'constant',
+          insert: item.name,
+        }));
+      const sorted = sortAndLimit(items, typed);
+      if (sorted.length > 0) {
+        return { items: sorted, start: valueRange.start, end: valueRange.end };
+      }
+    }
+
+    const provider = argumentCompletions.find(
+      (entry) => entry.functionName === call.name && entry.argIndex === call.argIndex,
+    );
+    if (provider) {
+      const valueRange = rangeAt(source, caret, (char) => /[A-Za-z0-9_$.'"-]/.test(char));
+      const typed = valueRange.text.replace(/^['"]|['"]$/g, '');
+      const lower = typed.toLowerCase();
+      const normalize = (entry: string): string =>
+        entry.replace(/^['"]|['"]$/g, '').toLowerCase();
+      const items = provider.items
+        .filter((value) => {
+          if (!typed) return true;
+          return [value.label, value.insert, value.match ?? '']
+            .some((entry) => normalize(entry).startsWith(lower));
+        })
+        .map<CompletionItem>((value) => ({
+          label: value.label,
+          detail: value.detail,
+          kind: value.kind ?? 'peer',
+          insert: value.insert,
+        }));
+      const sorted = sortAndLimit(items, typed);
+      if (sorted.length > 0) {
+        return { items: sorted, start: valueRange.start, end: valueRange.end };
+      }
+    }
+  }
+
   const range = wordRangeAt(source, caret);
   const prefix = range.text;
   if (!prefix && !force) return null;
@@ -567,6 +720,15 @@ export function getCompletions(
         kind: 'builtin',
         insert: builtin.insert,
         caret: builtin.caret,
+      });
+    }
+    for (const constant of manifest.constants ?? []) {
+      items.push({
+        label: constant.name,
+        detail: constant.description ?? `${constant.value} · ${constant.type}`,
+        description: constant.description,
+        kind: 'constant',
+        insert: constant.name,
       });
     }
     for (const fn of manifest.functions) {

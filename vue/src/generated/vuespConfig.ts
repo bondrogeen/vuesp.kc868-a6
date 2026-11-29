@@ -100,7 +100,7 @@ export const VUESP_CONFIG = {
           "value"
         ],
         "params": 2,
-        "description": "button edge: press or release",
+        "description": "button edge",
         "requires": null
       },
       {
@@ -112,7 +112,7 @@ export const VUESP_CONFIG = {
           "count"
         ],
         "params": 3,
-        "description": "button click with click count",
+        "description": "button click",
         "requires": null
       },
       {
@@ -153,7 +153,7 @@ export const VUESP_CONFIG = {
           "minutes"
         ],
         "params": 2,
-        "description": "device uptime clock",
+        "description": "uptime clock",
         "requires": null
       },
       {
@@ -165,7 +165,7 @@ export const VUESP_CONFIG = {
           "count"
         ],
         "params": 3,
-        "description": "KC868-A6 input click",
+        "description": "input click",
         "requires": null
       },
       {
@@ -176,7 +176,7 @@ export const VUESP_CONFIG = {
           "value"
         ],
         "params": 2,
-        "description": "KC868-A6 input long press",
+        "description": "input long press",
         "requires": null
       },
       {
@@ -187,11 +187,41 @@ export const VUESP_CONFIG = {
           "value"
         ],
         "params": 2,
-        "description": "KC868-A6 input hold repeat",
+        "description": "input hold repeat",
+        "requires": null
+      },
+      {
+        "id": 10,
+        "name": "udp",
+        "args": [
+          "peer",
+          "type",
+          "size"
+        ],
+        "params": 3,
+        "description": "UDP packet",
         "requires": null
       }
     ],
     "functions": [
+      {
+        "id": 6,
+        "name": "input",
+        "minArgs": 1,
+        "maxArgs": 1,
+        "ret": "uint",
+        "description": "read input",
+        "requires": null
+      },
+      {
+        "id": 7,
+        "name": "output",
+        "minArgs": 1,
+        "maxArgs": 2,
+        "ret": "uint",
+        "description": "read/write relay",
+        "requires": null
+      },
       {
         "id": 1,
         "name": "fade",
@@ -204,10 +234,19 @@ export const VUESP_CONFIG = {
       {
         "id": 2,
         "name": "udp",
-        "minArgs": 1,
+        "minArgs": 2,
         "maxArgs": 2,
         "ret": "int",
-        "description": "UDP send",
+        "description": "send UDP data",
+        "requires": null
+      },
+      {
+        "id": 8,
+        "name": "udpData",
+        "minArgs": 1,
+        "maxArgs": 1,
+        "ret": "any",
+        "description": "read UDP payload",
         "requires": null
       },
       {
@@ -225,7 +264,7 @@ export const VUESP_CONFIG = {
         "minArgs": 1,
         "maxArgs": 2,
         "ret": "float",
-        "description": "read a Modbus variable",
+        "description": "Modbus variable",
         "requires": "modbus"
       },
       {
@@ -238,21 +277,21 @@ export const VUESP_CONFIG = {
         "requires": "modbus"
       },
       {
-        "id": 6,
-        "name": "input",
+        "id": 14,
+        "name": "ds",
         "minArgs": 1,
         "maxArgs": 1,
-        "ret": "uint",
-        "description": "read a KC868-A6 input 1..6",
+        "ret": "float",
+        "description": "Dallas temperature",
         "requires": null
       },
       {
-        "id": 7,
-        "name": "output",
-        "minArgs": 1,
-        "maxArgs": 2,
+        "id": 15,
+        "name": "dsCount",
+        "minArgs": 0,
+        "maxArgs": 0,
         "ret": "uint",
-        "description": "read or write a KC868-A6 relay 0..5",
+        "description": "Dallas sensor count",
         "requires": null
       }
     ]

@@ -1,0 +1,12 @@
+{
+  "items": {
+    "DEF_UDP_TEXT": { "value": 0, "group": "udp", "description": "Text, 31 chars max" },
+    "DEF_UDP_INT": { "value": 1, "group": "udp", "description": "int32" },
+    "DEF_UDP_UINT": { "value": 2, "group": "udp", "description": "uint32" },
+    "DEF_UDP_FLOAT": { "value": 3, "group": "udp", "description": "float32" },
+    "DEF_UDP_BYTES": { "value": 4, "group": "udp", "description": "Bytes, 64 max" }
+  },
+  "args": {
+    "udpData": ["udp"]
+  }
+}

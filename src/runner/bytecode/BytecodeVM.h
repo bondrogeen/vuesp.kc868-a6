@@ -76,6 +76,8 @@ class BytecodeVM {
 
   bool emitEvent(uint8_t eventId, uint8_t paramCount, const int32_t* params);
   bool emitEvent(const char* eventName, uint8_t paramCount, ...);
+  bool hasEventHandler(uint8_t eventId) const;
+  bool hasActiveEventHandler(uint8_t eventId) const;
 
   uint8_t activeContexts() const;
   uint8_t scriptCount() const;

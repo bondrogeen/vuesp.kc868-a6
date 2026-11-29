@@ -136,7 +136,8 @@ export const STRUCTS = {
   Dallas: [
     { name: 'key', type: 'uint8_t' },
     { name: 'command', type: 'uint8_t' },
-    { name: 'subCommand', type: 'uint16_t' },
+    { name: 'index', type: 'uint8_t' },
+    { name: 'gpio', type: 'uint8_t' },
     { name: 'address', type: 'uint8_t', dimensions: [8] },
     { name: 'temp', type: 'float' },
   ],
@@ -422,7 +423,8 @@ export interface IMessage {
 export interface IDallas {
   key?: number;
   command: TCommand;
-  subCommand: number;
+  index: number;
+  gpio: number;
   address: number[];
   temp: number;
 }

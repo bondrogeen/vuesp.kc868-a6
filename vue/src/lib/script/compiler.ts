@@ -38,6 +38,7 @@ import type {
   DataVarSpec,
   Expr,
   FunctionSpec,
+  IConstantSpec,
   LValue,
   NumberExpr,
   OnStmt,
@@ -402,6 +403,11 @@ export class BytecodeCompiler {
         return;
       case 'bool':
         return;
+      case 'constant':
+        if (!this.findConstant(expr.name)) {
+          throw new ScriptError('E_UNKNOWN_CONSTANT', `unknown constant '${expr.name}'`, expr.pos);
+        }
+        return;
       case 'var':
         if (expr.slot) this.validateSlot(expr.slot, false, expr.pos);
         return;
@@ -583,6 +589,10 @@ export class BytecodeCompiler {
 
   private findFunction(name: string): FunctionSpec | undefined {
     return this.manifest.functions.find((fn) => fn.name === name);
+  }
+
+  private findConstant(name: string): IConstantSpec | undefined {
+    return this.manifest.constants?.find((item) => item.name === name);
   }
 
   private findEvent(name: string) {
@@ -780,6 +790,31 @@ export class BytecodeCompiler {
       case 'bool':
         this.emitOp('PUSH_U8', expr.value ? 1 : 0);
         return;
+      case 'constant': {
+        const constant = this.findConstant(expr.name);
+        if (!constant) {
+          throw new ScriptError('E_UNKNOWN_CONSTANT', `unknown constant '${expr.name}'`, expr.pos);
+        }
+        if (constant.type === 'string') {
+          this.emitOp('PUSH_STR', this.constants.addString(String(constant.value)));
+          return;
+        }
+        if (constant.type === 'float') {
+          this.emitOp('PUSH_F32', Number(constant.value));
+          return;
+        }
+        if (constant.type === 'bool') {
+          this.emitOp('PUSH_U8', constant.value ? 1 : 0);
+          return;
+        }
+        this.genNumber({
+          kind: 'number',
+          value: Number(constant.value),
+          isFloat: false,
+          pos: expr.pos,
+        });
+        return;
+      }
       case 'var':
         if (!expr.slot) {
           throw new ScriptError('E_LVALUE', 'variable has no slot', expr.pos);
@@ -985,6 +1020,7 @@ export class BytecodeCompiler {
     if (expr.kind === 'dataVar') {
       return expr.dataKind === KIND_STRING || this.dataVar(expr.name)?.kind === 'string';
     }
+    if (expr.kind === 'constant') return this.findConstant(expr.name)?.type === 'string';
     if (expr.kind === 'call') return expr.name === 'chr';
     if (expr.kind === 'binary' && expr.op === '+') {
       return this.isStringExpr(expr.left) || this.isStringExpr(expr.right);
@@ -1001,6 +1037,7 @@ export class BytecodeCompiler {
     if (expr.kind === 'dataVar') {
       return expr.dataKind === KIND_FLOAT || this.dataVar(expr.name)?.kind === 'float';
     }
+    if (expr.kind === 'constant') return this.findConstant(expr.name)?.type === 'float';
     if (expr.kind === 'unary') return this.isFloatExpr(expr.expr);
     if (expr.kind === 'binary') {
       if (expr.op === '&&' || expr.op === '||') return false;

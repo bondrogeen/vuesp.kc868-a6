@@ -23,6 +23,8 @@ import type {
   CompileError,
   DataVarSpec,
   Expr,
+  FunctionSpec,
+  IConstantSpec,
   LValue,
   NumberExpr,
   Program,
@@ -356,7 +358,7 @@ class Decompiler {
           return {
             stmt: {
               kind: 'expr',
-              expr: this.call(fn.name, stack, cursor),
+              expr: this.callWithConstants(fn, stack, cursor),
               pos: this.pos(cursor),
             },
             end: offset + size,
@@ -537,7 +539,7 @@ class Decompiler {
             throw new ScriptError('E_DECOMPILE', 'void function used in an expression', this.pos(cursor));
           }
           const args = stack.splice(stack.length - argc, argc);
-          stack.push(this.call(fn.name, args, cursor));
+          stack.push(this.callWithConstants(fn, args, cursor));
           break;
         }
         case 'DUP': {
@@ -573,7 +575,108 @@ class Decompiler {
         this.pos(start),
       );
     }
-    return stack[0];
+    return this.constantize(stack[0]);
+  }
+
+  private callWithConstants(fn: FunctionSpec, args: Expr[], offset: number): CallExpr {
+    const groups = this.manifest.constantArgs?.[fn.name];
+    return this.call(
+      fn.name,
+      args.map((arg, index) => this.constantize(arg, groups?.[index] ?? undefined)),
+      offset,
+    );
+  }
+
+  private constantize(expr: Expr, group?: string): Expr {
+    switch (expr.kind) {
+      case 'number': {
+        const constant = this.findNumberConstant(expr.value, expr.isFloat, group);
+        return constant ? { kind: 'constant', name: constant.name, pos: expr.pos } : expr;
+      }
+      case 'string': {
+        const constant = this.findStringConstant(expr.value, group);
+        return constant ? { kind: 'constant', name: constant.name, pos: expr.pos } : expr;
+      }
+      case 'bool': {
+        const constant = this.findBoolConstant(expr.value, group);
+        return constant ? { kind: 'constant', name: constant.name, pos: expr.pos } : expr;
+      }
+      case 'call': {
+        const groups = this.manifest.constantArgs?.[expr.name];
+        return {
+          ...expr,
+          args: expr.args.map((arg, index) => this.constantize(arg, groups?.[index] ?? group)),
+        };
+      }
+      case 'unary':
+        return { ...expr, expr: this.constantize(expr.expr, group) };
+      case 'binary':
+        return {
+          ...expr,
+          left: this.constantize(expr.left, group),
+          right: this.constantize(expr.right, group),
+        };
+      case 'ternary':
+        return {
+          ...expr,
+          cond: this.constantize(expr.cond, group),
+          then: this.constantize(expr.then, group),
+          else: this.constantize(expr.else, group),
+        };
+      case 'index':
+        return {
+          ...expr,
+          array: this.constantize(expr.array, group),
+          index: this.constantize(expr.index, group),
+        };
+      case 'array':
+        return {
+          ...expr,
+          items: expr.items.map((item) => this.constantize(item, group)),
+        };
+      default:
+        return expr;
+    }
+  }
+
+  private findNumberConstant(
+    value: number,
+    isFloat: boolean,
+    group?: string,
+  ): IConstantSpec | null {
+    return this.pickConstant((item) => {
+      if (isFloat) {
+        return item.type === 'float' && Math.fround(Number(item.value)) === Math.fround(value);
+      }
+      return (
+        (item.type === 'int' || item.type === 'uint' || item.type === 'bool') &&
+        Number(item.value) === value
+      );
+    }, group);
+  }
+
+  private findStringConstant(value: string, group?: string): IConstantSpec | null {
+    return this.pickConstant((item) => item.type === 'string' && item.value === value, group);
+  }
+
+  private findBoolConstant(value: boolean, group?: string): IConstantSpec | null {
+    return this.pickConstant((item) => item.type === 'bool' && Boolean(item.value) === value, group);
+  }
+
+  private pickConstant(
+    predicate: (item: IConstantSpec) => boolean,
+    group?: string,
+  ): IConstantSpec | null {
+    const all = this.manifest.constants ?? [];
+    if (!group) {
+      const matches = all.filter(predicate);
+      return matches.length === 1 ? matches[0] : null;
+    }
+    const grouped = all.filter((item) => item.group === group && predicate(item));
+    if (grouped.length === 1) return grouped[0];
+    if (grouped.length > 1) return null;
+    const global = all.filter(predicate);
+    return global.length === 1 ? global[0] : null;
   }
 
   private pop(stack: Expr[], offset: number): Expr {

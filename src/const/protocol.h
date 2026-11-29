@@ -220,7 +220,8 @@ struct Message {
 struct Dallas {
   uint8_t key;
   uint8_t command;
-  uint16_t subCommand;
+  uint8_t index;
+  uint8_t gpio;
   uint8_t address[8];
   float temp;
 };

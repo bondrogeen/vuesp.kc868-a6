@@ -29,6 +29,8 @@ hardware:
   #     mode: pwm
   #     value: 255
   pins: []
+  # Maximum number of independent OneWire buses (one per ONEWIRE GPIO).
+  oneWireBuses: 2
 
 network:
   wifi:
@@ -85,11 +87,11 @@ script:
     - id: 1
       name: btn
       args: [gpio, value]
-      description: "button edge: press or release"
+      description: button edge
     - id: 2
       name: btn_c
       args: [gpio, value, count]
-      description: "button click with click count"
+      description: button click
     - id: 3
       name: btn_l
       args: [gpio, value]
@@ -106,20 +108,36 @@ script:
     - id: 6
       name: time
       args: [hours, minutes]
-      description: device uptime clock
+      description: uptime clock
     - id: 7
       name: port_c
       args: [gpio, value, count]
-      description: "KC868-A6 input click"
+      description: input click
     - id: 8
       name: port_l
       args: [gpio, value]
-      description: "KC868-A6 input long press"
+      description: input long press
     - id: 9
       name: port_r
       args: [gpio, value]
-      description: "KC868-A6 input hold repeat"
+      description: input hold repeat
+    - id: 10
+      name: udp
+      args: [peer, type, size]
+      description: UDP packet
   functions:
+    - id: 6
+      name: input
+      minArgs: 1
+      maxArgs: 1
+      ret: uint
+      description: read input
+    - id: 7
+      name: output
+      minArgs: 1
+      maxArgs: 2
+      ret: uint
+      description: read/write relay
     - id: 1
       name: fade
       minArgs: 3
@@ -128,10 +146,16 @@ script:
       description: PWM fade
     - id: 2
       name: udp
-      minArgs: 1
+      minArgs: 2
       maxArgs: 2
       ret: int
-      description: UDP send
+      description: send UDP data
+    - id: 8
+      name: udpData
+      minArgs: 1
+      maxArgs: 1
+      ret: any
+      description: read UDP payload
     - id: 3
       name: http
       minArgs: 2
@@ -143,7 +167,7 @@ script:
       minArgs: 1
       maxArgs: 2
       ret: float
-      description: "read a Modbus variable"
+      description: Modbus variable
       requires: modbus
     - id: 5
       name: modbus
@@ -152,18 +176,18 @@ script:
       ret: float
       description: Modbus operation
       requires: modbus
-    - id: 6
-      name: input
+    - id: 14
+      name: ds
       minArgs: 1
       maxArgs: 1
+      ret: float
+      description: Dallas temperature
+    - id: 15
+      name: dsCount
+      minArgs: 0
+      maxArgs: 0
       ret: uint
-      description: "read a KC868-A6 input 1..6"
-    - id: 7
-      name: output
-      minArgs: 1
-      maxArgs: 2
-      ret: uint
-      description: "read or write a KC868-A6 relay 0..5"
+      description: Dallas sensor count
 
 web:
   menu:

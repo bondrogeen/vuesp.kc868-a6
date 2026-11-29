@@ -49,7 +49,7 @@ const PROFILES = {
 
 const PAGES = ['gpio', 'settings', 'storage'];
 const DASHBOARD_CARDS = ['button', 'date', 'dimmer', 'info', 'input', 'list', 'chart'];
-const FUNCTION_RETURNS = ['int', 'uint', 'float', 'string', 'array', 'none'];
+const FUNCTION_RETURNS = ['int', 'uint', 'float', 'string', 'array', 'none', 'any'];
 
 const SERVICE_PAGE_COMPONENTS = {
   settings: { name: 'ServiceSettings', from: '@/components/service/ServiceSettings.vue' },
@@ -368,6 +368,7 @@ const logging = {
   level: integer(config.logging?.level, 3, 'logging.level', 0, 3),
 };
 
+const oneWireBuses = integer(config.hardware?.oneWireBuses, 2, 'hardware.oneWireBuses', 1, 8);
 const rawPins = Array.isArray(config.hardware?.pins) ? config.hardware.pins : [];
 const pins = rawPins.map((pin, index) => {
   const label = `hardware.pins[${index}]`;
@@ -807,6 +808,7 @@ const renderScriptManifest = () => {
     string: 'vuesp::bytecode::VALUE_STRING',
     array: 'vuesp::bytecode::VALUE_ARRAY',
     none: 'vuesp::bytecode::VALUE_NONE',
+    any: 'vuesp::bytecode::VALUE_ANY',
   };
   for (const fn of functions) {
     if (fn.requires === 'modbus') lines.push('#if VUESP_MODBUS');
@@ -969,6 +971,10 @@ const renderGpioConfig = () => {
     '// AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.',
     '// Included by src/gpio/gpio.cpp after gpio.h.',
     '',
+    '#ifndef MAX_ONEWIRE_BUSES',
+    `#define MAX_ONEWIRE_BUSES ${oneWireBuses}`,
+    '#endif',
+    '',
     'struct PinOverride {',
     '  uint8_t gpio;',
     '  uint8_t mode;',
@@ -1077,6 +1083,7 @@ const renderSchema = () => {
         type: 'object',
         title: 'Железо',
         properties: {
+          oneWireBuses: { type: 'integer', minimum: 1, maximum: 8, default: 2 },
           pins: {
             type: 'array',
             items: {

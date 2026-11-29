@@ -1,5 +1,6 @@
 import type { IDashboardItem, IDialog, IMenuItem, INotification, IPackage, ISuggestion } from 'vuesp-components/types';
 import type { IDallas, IDevice, IDiscovery, IEvent, IInfo, IBuffer, IMessage, IModbus, IModbusProfile, IModbusRaw, IPort, IProgress, ISerialPort, ISettings, TKey } from '@/generated/protocol';
+import type { IScriptConstants } from '@/lib/script/types';
 
 export type { TMessage } from '@/generated/protocol';
 
@@ -10,6 +11,7 @@ export interface IAppStore {
   menu: IMenuItem[];
   dashboard: IDashboardItem[];
   suggestions: ISuggestion[];
+  constants: IScriptConstants;
   theme: string;
   dialog: IDialog;
   dialogInfo: boolean;

@@ -45,31 +45,35 @@ static const ScriptLimits kScriptLimits = {
 };
 
 static const vuesp::bytecode::EventSpec kScriptEvents[] = {
-    {1, "btn", 2, "gpio,value", "button edge: press or release"},
-    {2, "btn_c", 3, "gpio,value,count", "button click with click count"},
+    {1, "btn", 2, "gpio,value", "button edge"},
+    {2, "btn_c", 3, "gpio,value,count", "button click"},
     {3, "btn_l", 2, "gpio,value", "button long press"},
     {4, "btn_r", 2, "gpio,value", "button hold repeat"},
 #if VUESP_MODBUS
     {5, "modbus", 0, "", "Modbus event"},
 #endif
-    {6, "time", 2, "hours,minutes", "device uptime clock"},
-    {7, "port_c", 3, "gpio,value,count", "KC868-A6 input click"},
-    {8, "port_l", 2, "gpio,value", "KC868-A6 input long press"},
-    {9, "port_r", 2, "gpio,value", "KC868-A6 input hold repeat"},
+    {6, "time", 2, "hours,minutes", "uptime clock"},
+    {7, "port_c", 3, "gpio,value,count", "input click"},
+    {8, "port_l", 2, "gpio,value", "input long press"},
+    {9, "port_r", 2, "gpio,value", "input hold repeat"},
+    {10, "udp", 3, "peer,type,size", "UDP packet"},
 };
 
 static const vuesp::bytecode::FunctionSpec kScriptFunctions[] = {
+    {6, "input", 1, 1, vuesp::bytecode::VALUE_UINT, "read input"},
+    {7, "output", 1, 2, vuesp::bytecode::VALUE_UINT, "read/write relay"},
     {1, "fade", 3, 3, vuesp::bytecode::VALUE_INT, "PWM fade"},
-    {2, "udp", 1, 2, vuesp::bytecode::VALUE_INT, "UDP send"},
+    {2, "udp", 2, 2, vuesp::bytecode::VALUE_INT, "send UDP data"},
+    {8, "udpData", 1, 1, vuesp::bytecode::VALUE_ANY, "read UDP payload"},
     {3, "http", 2, 5, vuesp::bytecode::VALUE_INT, "HTTP request"},
 #if VUESP_MODBUS
-    {4, "var", 1, 2, vuesp::bytecode::VALUE_FLOAT, "read a Modbus variable"},
+    {4, "var", 1, 2, vuesp::bytecode::VALUE_FLOAT, "Modbus variable"},
 #endif
 #if VUESP_MODBUS
     {5, "modbus", 2, 3, vuesp::bytecode::VALUE_FLOAT, "Modbus operation"},
 #endif
-    {6, "input", 1, 1, vuesp::bytecode::VALUE_UINT, "read a KC868-A6 input 1..6"},
-    {7, "output", 1, 2, vuesp::bytecode::VALUE_UINT, "read or write a KC868-A6 relay 0..5"},
+    {14, "ds", 1, 1, vuesp::bytecode::VALUE_FLOAT, "Dallas temperature"},
+    {15, "dsCount", 0, 0, vuesp::bytecode::VALUE_UINT, "Dallas sensor count"},
 };
 
 static const uint8_t kScriptEventCount =

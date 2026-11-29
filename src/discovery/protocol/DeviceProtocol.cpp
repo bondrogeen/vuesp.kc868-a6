@@ -1,6 +1,6 @@
 #include "DeviceProtocol.h"
 
-DeviceProtocol::DeviceProtocol() : _myId(0), _initialized(false), _sendCallback(nullptr), _peerDiscoveredCallback(nullptr), _peerLostCallback(nullptr), _textReceivedCallback(nullptr), _binaryReceivedCallback(nullptr), _peerCount(0), _deviceStatus(DeviceStatus::OFFLINE), _lastAnnounceTime(0) {}
+DeviceProtocol::DeviceProtocol() : _myId(0), _initialized(false), _sendCallback(nullptr), _peerDiscoveredCallback(nullptr), _peerLostCallback(nullptr), _textReceivedCallback(nullptr), _binaryReceivedCallback(nullptr), _userPacketCallback(nullptr), _peerCount(0), _deviceStatus(DeviceStatus::OFFLINE), _lastAnnounceTime(0) {}
 
 void DeviceProtocol::setup(uint32_t myId) {
   _myId = myId;
@@ -14,6 +14,21 @@ void DeviceProtocol::onPeerDiscovered(PeerDiscoveredCallback callback) { _peerDi
 void DeviceProtocol::onPeerLost(PeerLostCallback callback) { _peerLostCallback = callback; }
 void DeviceProtocol::onTextReceived(TextReceivedCallback callback) { _textReceivedCallback = callback; }
 void DeviceProtocol::onBinaryReceived(BinaryReceivedCallback callback) { _binaryReceivedCallback = callback; }
+void DeviceProtocol::onUserPacket(UserPacketCallback callback) { _userPacketCallback = callback; }
+
+namespace {
+uint32_t readU32LE(const uint8_t* data) {
+  return (uint32_t)data[0] | ((uint32_t)data[1] << 8) | ((uint32_t)data[2] << 16) |
+         ((uint32_t)data[3] << 24);
+}
+
+void writeU32LE(uint8_t* data, uint32_t value) {
+  data[0] = (uint8_t)(value & 0xff);
+  data[1] = (uint8_t)((value >> 8) & 0xff);
+  data[2] = (uint8_t)((value >> 16) & 0xff);
+  data[3] = (uint8_t)((value >> 24) & 0xff);
+}
+}  // namespace
 
 OutgoingPacket DeviceProtocol::preparePacket(uint32_t targetId, PacketType type,
                                              const uint8_t* payload, size_t payloadLength) {
@@ -68,6 +83,37 @@ bool DeviceProtocol::sendBinary(uint32_t peerId, const uint8_t* data, size_t len
   return packet.data && packet.length ? _sendCallback(packet) : false;
 }
 
+bool DeviceProtocol::sendUser(uint32_t peerId, PacketType type,
+                              const uint8_t* data, size_t length) {
+  if (!_initialized || !_sendCallback || !isUserPacket(type) || peerId == 0) {
+    return false;
+  }
+  if (!data && length > 0) return false;
+
+  const PeerInfo* peer = getPeer(peerId);
+  if (!peer) return false;
+
+  const size_t total = PACKET_HEADER_SIZE + 4 + length;
+  if (total > PACKET_BUFFER_SIZE) return false;
+
+  _txBuffer[0] = static_cast<uint8_t>(type);
+  _txBuffer[1] = (_myId >> 24) & 0xFF;
+  _txBuffer[2] = (_myId >> 16) & 0xFF;
+  _txBuffer[3] = (_myId >> 8) & 0xFF;
+  _txBuffer[4] = _myId & 0xFF;
+  writeU32LE(_txBuffer + PACKET_HEADER_SIZE, peerId);
+  if (length > 0) {
+    memcpy(_txBuffer + PACKET_HEADER_SIZE + 4, data, length);
+  }
+
+  OutgoingPacket packet;
+  packet.type = type;
+  packet.data = _txBuffer;
+  packet.length = total;
+  packet.targetAddress = peer->address;
+  return _sendCallback(packet);
+}
+
 void DeviceProtocol::handleIncomingData(uint32_t senderAddress, const uint8_t* data, size_t length) {
   if (!_initialized) return;
   if (length < PACKET_HEADER_SIZE) return;
@@ -101,6 +147,16 @@ void DeviceProtocol::handleIncomingData(uint32_t senderAddress, const uint8_t* d
     peer->address = senderAddress;
     peer->lastSeen = millis();
     peer->status = 1;
+  }
+
+  if (isUserPacket(type)) {
+    if (payloadLength < 4) return;
+    const uint32_t targetId = readU32LE(payload);
+    if (targetId != _myId) return;
+    if (_userPacketCallback) {
+      _userPacketCallback(senderId, type, payload + 4, payloadLength - 4);
+    }
+    return;
   }
 
   if (type == PacketType::BINARY && payloadLength == 0) return;

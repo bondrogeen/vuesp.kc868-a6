@@ -104,7 +104,8 @@ static_assert(offsetof(Message, text) == 12, "Message.text: смещение н�
 static_assert(sizeof(Dallas) == 16, "Dallas: размер не совпадает с protocol.h");
 static_assert(offsetof(Dallas, key) == 0, "Dallas.key: смещение не совпадает");
 static_assert(offsetof(Dallas, command) == 1, "Dallas.command: смещение не совпадает");
-static_assert(offsetof(Dallas, subCommand) == 2, "Dallas.subCommand: смещение не совпадает");
+static_assert(offsetof(Dallas, index) == 2, "Dallas.index: смещение не совпадает");
+static_assert(offsetof(Dallas, gpio) == 3, "Dallas.gpio: смещение не совпадает");
 static_assert(offsetof(Dallas, address) == 4, "Dallas.address: смещение не совпадает");
 static_assert(offsetof(Dallas, temp) == 12, "Dallas.temp: смещение не совпадает");
 static_assert(sizeof(Buffer) == 264, "Buffer: размер не совпадает с protocol.h");

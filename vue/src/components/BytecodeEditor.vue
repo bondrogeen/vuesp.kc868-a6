@@ -4,12 +4,12 @@
   здесь не применяются — это зафиксированное исключение из правила §5.
 -->
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { useLocale } from '@/composables/useLocale';
 import type { CapabilityManifest, CompileError } from '@/lib/script';
 import { computeErrorRanges, getCompletions, highlightBytecode } from '@/lib/script/editor';
-import type { CompletionItem, ErrorRange } from '@/lib/script/editor';
+import type { CompletionItem, ErrorRange, IArgumentCompletion } from '@/lib/script/editor';
 import { DEFAULT_SUGGESTIONS, VIcon } from 'vuesp-components/components';
 import type { ISuggestion } from 'vuesp-components/types';
 
@@ -25,6 +25,7 @@ const props = withDefaults(
     scriptNames?: readonly string[];
     errors?: readonly CompileError[];
     deviceSuggestions?: readonly ISuggestion[];
+    argumentCompletions?: readonly IArgumentCompletion[];
     lineCount: number;
     byteCount: number;
     stackMax: number | null;
@@ -33,6 +34,7 @@ const props = withDefaults(
     scriptNames: () => [],
     errors: () => [],
     deviceSuggestions: () => [],
+    argumentCompletions: () => [],
   }
 );
 
@@ -109,6 +111,9 @@ function kindClass(kind: CompletionItem['kind']): string {
     case 'data':
       return 'text-cyan-dark-30 dark:text-cyan-light-40';
     case 'script':
+    case 'peer':
+    case 'sensor':
+    case 'constant':
       return 'text-green-dark-55 dark:text-green-light-25';
     case 'keyword':
       return 'text-purple-main dark:text-purple-light-30';
@@ -226,7 +231,15 @@ function updateSuggestions(force = false) {
     closeSuggestions();
     return;
   }
-  const result = getCompletions(props.modelValue, input.selectionStart, props.manifest, props.scriptNames, force, allSuggestions.value);
+  const result = getCompletions(
+    props.modelValue,
+    input.selectionStart,
+    props.manifest,
+    props.scriptNames,
+    force,
+    allSuggestions.value,
+    props.argumentCompletions,
+  );
   if (!result) {
     closeSuggestions();
     return;
@@ -381,6 +394,13 @@ function startResize(event: PointerEvent) {
   window.addEventListener('pointerup', stopResize);
   window.addEventListener('pointercancel', stopResize);
 }
+
+watch(
+  () => props.argumentCompletions,
+  () => {
+    if (suggestOpen.value) void updateSuggestions();
+  },
+);
 
 onMounted(() => {
   height.value = loadEditorHeight();

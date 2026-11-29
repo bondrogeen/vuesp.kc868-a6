@@ -64,6 +64,7 @@ export type Expr =
   | NumberExpr
   | StringExpr
   | BoolExpr
+  | ConstantExpr
   | VarExpr
   | DataVarExpr
   | UnaryExpr
@@ -89,6 +90,12 @@ export interface StringExpr {
 export interface BoolExpr {
   readonly kind: 'bool';
   readonly value: boolean;
+  readonly pos: SourcePos;
+}
+
+export interface ConstantExpr {
+  readonly kind: 'constant';
+  readonly name: string;
   readonly pos: SourcePos;
 }
 
@@ -305,7 +312,7 @@ export interface FunctionSpec {
   readonly name: string;
   readonly min: number;
   readonly max: number;
-  readonly ret: 'none' | 'int' | 'uint' | 'float' | 'string' | 'array';
+  readonly ret: 'none' | 'int' | 'uint' | 'float' | 'string' | 'array' | 'any';
 }
 
 export interface EventSpec {
@@ -336,6 +343,28 @@ export interface VarCounts {
   readonly c: number;
 }
 
+export type TConstantType = 'int' | 'uint' | 'float' | 'string' | 'bool';
+
+export interface IConstantSpec {
+  readonly name: string;
+  readonly type: TConstantType;
+  readonly value: number | string | boolean;
+  readonly group?: string;
+  readonly description?: string;
+}
+
+export interface IScriptConstantDef {
+  readonly value: number | string | boolean;
+  readonly type?: TConstantType;
+  readonly group?: string;
+  readonly description?: string;
+}
+
+export interface IScriptConstants {
+  readonly items: Readonly<Record<string, IScriptConstantDef>>;
+  readonly args?: Readonly<Record<string, readonly (string | null)[]>>;
+}
+
 export interface CapabilityManifest {
   readonly vm: number;
   readonly maxScripts: number;
@@ -348,6 +377,8 @@ export interface CapabilityManifest {
   readonly functions: readonly FunctionSpec[];
   readonly events: readonly EventSpec[];
   readonly dataVars?: readonly DataVarSpec[];
+  readonly constants?: readonly IConstantSpec[];
+  readonly constantArgs?: Readonly<Record<string, readonly (string | null)[]>>;
   readonly limits: {
     readonly instrPerTick: number;
     readonly usPerTick: number;

@@ -1,12 +1,35 @@
-import { computed, ref, shallowRef } from 'vue';
-import type { CompileResult, CapabilityManifest } from '@/lib/script';
+import { computed, ref, shallowRef, watch } from 'vue';
+import type { Ref } from 'vue';
+import type { CompileResult, CapabilityManifest, IConstantSpec, IScriptConstants, TConstantType } from '@/lib/script';
 import { compile, DEFAULT_MANIFEST } from '@/lib/script';
 import { useBytecodeApi } from './useBytecodeApi';
 import { hexDump } from '@/utils/scriptStudio';
 
-export const useBytecodeCompile = () => {
+const inferConstantType = (value: number | string | boolean): TConstantType => {
+  if (typeof value === 'string') return 'string';
+  if (typeof value === 'boolean') return 'bool';
+  return Number.isInteger(value) ? 'int' : 'float';
+};
+
+export const useBytecodeCompile = (scriptConstants?: Ref<IScriptConstants>) => {
   const api = useBytecodeApi();
-  const manifest = ref<CapabilityManifest>(DEFAULT_MANIFEST);
+  const applyConstants = (base: CapabilityManifest): CapabilityManifest => {
+    const data = scriptConstants?.value;
+    const constants: IConstantSpec[] = Object.entries(data?.items ?? {}).map(([name, item]) => ({
+      name,
+      type: item.type ?? inferConstantType(item.value),
+      value: item.value,
+      group: item.group,
+      description: item.description,
+    }));
+    return {
+      ...base,
+      dataVars: base.dataVars ?? DEFAULT_MANIFEST.dataVars,
+      constants,
+      constantArgs: data?.args ?? {},
+    };
+  };
+  const manifest = ref<CapabilityManifest>(applyConstants(DEFAULT_MANIFEST));
   const result = shallowRef<CompileResult | null>(null);
   const isVmAvailable = ref(true);
 
@@ -20,13 +43,19 @@ export const useBytecodeCompile = () => {
       const capabilities = await api.getCapabilities();
       isVmAvailable.value = capabilities !== null;
       const base = capabilities ?? DEFAULT_MANIFEST;
-      manifest.value = { ...base, dataVars: base.dataVars ?? DEFAULT_MANIFEST.dataVars };
+      manifest.value = applyConstants(base);
     } catch {
       isVmAvailable.value = false;
-      manifest.value = DEFAULT_MANIFEST;
+      manifest.value = applyConstants(DEFAULT_MANIFEST);
     }
     return isVmAvailable.value;
   };
+
+  if (scriptConstants) {
+    watch(scriptConstants, () => {
+      manifest.value = applyConstants(manifest.value);
+    });
+  }
 
   const compileSource = (source: string): CompileResult => {
     result.value = compile(source, { manifest: manifest.value });

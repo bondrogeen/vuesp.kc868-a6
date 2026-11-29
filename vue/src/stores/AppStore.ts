@@ -9,6 +9,7 @@ const initialState = (): IAppStore => ({
   theme: localGet('theme') || 'dark',
   dialog: { value: false },
   suggestions: [],
+  constants: { items: {}, args: {} },
   menu: [],
   dashboard: [],
   dialogInfo: isNewVersion(),

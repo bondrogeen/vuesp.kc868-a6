@@ -4,6 +4,10 @@
 // AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.
 // Included by src/gpio/gpio.cpp after gpio.h.
 
+#ifndef MAX_ONEWIRE_BUSES
+#define MAX_ONEWIRE_BUSES 2
+#endif
+
 struct PinOverride {
   uint8_t gpio;
   uint8_t mode;

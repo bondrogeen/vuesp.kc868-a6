@@ -33,6 +33,81 @@ const mergeJsonFiles = async (path) => {
   return result;
 };
 
+const CONSTANT_TYPES = ['int', 'uint', 'float', 'string', 'bool'];
+
+const validateConstants = (constants) => {
+  if (constants === undefined) return;
+  if (!constants || typeof constants !== 'object' || Array.isArray(constants)) {
+    throw new Error('constants.json: expected an object');
+  }
+
+  const items = constants.items;
+  if (!items || typeof items !== 'object' || Array.isArray(items)) {
+    throw new Error('constants.json: items must be an object');
+  }
+
+  const groups = new Set();
+  for (const [name, item] of Object.entries(items)) {
+    if (!/^DEF_[A-Z0-9_]+$/.test(name)) {
+      throw new Error(`constants.json: invalid name '${name}' (expected DEF_NAME)`);
+    }
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`constants.json: '${name}' must be an object`);
+    }
+    const value = item.value;
+    const valueTypeOf = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+    if (!['number', 'string', 'boolean'].includes(valueTypeOf)) {
+      throw new Error(`constants.json: '${name}.value' must be a number, string or boolean`);
+    }
+    if (item.type !== undefined) {
+      if (!CONSTANT_TYPES.includes(item.type)) {
+        throw new Error(`constants.json: '${name}.type' must be one of ${CONSTANT_TYPES.join(', ')}`);
+      }
+      if (item.type === 'string' && typeof value !== 'string') {
+        throw new Error(`constants.json: '${name}.value' must be a string`);
+      }
+      if (item.type === 'bool' && typeof value !== 'boolean') {
+        throw new Error(`constants.json: '${name}.value' must be a boolean`);
+      }
+      if (item.type === 'int' || item.type === 'uint') {
+        if (typeof value !== 'number' || !Number.isInteger(value)) {
+          throw new Error(`constants.json: '${name}.value' must be an integer`);
+        }
+      }
+      if (item.type === 'float' && typeof value !== 'number') {
+        throw new Error(`constants.json: '${name}.value' must be a number`);
+      }
+    }
+    if (item.group !== undefined) {
+      if (typeof item.group !== 'string' || !/^[a-z][a-z0-9_]*$/.test(item.group)) {
+        throw new Error(`constants.json: '${name}.group' must be lowercase`);
+      }
+      groups.add(item.group);
+    }
+    if (item.description !== undefined) {
+      if (typeof item.description !== 'string' || item.description.length > 40) {
+        throw new Error(`constants.json: '${name}.description' must be at most 40 characters`);
+      }
+    }
+  }
+
+  const args = constants.args;
+  if (args === undefined) return;
+  if (!args || typeof args !== 'object' || Array.isArray(args)) {
+    throw new Error('constants.json: args must be an object');
+  }
+  for (const [fn, groupsList] of Object.entries(args)) {
+    if (!Array.isArray(groupsList)) {
+      throw new Error(`constants.json: args.${fn} must be an array`);
+    }
+    for (const group of groupsList) {
+      if (group !== null && (typeof group !== 'string' || !groups.has(group))) {
+        throw new Error(`constants.json: args.${fn} references unknown group '${group}'`);
+      }
+    }
+  }
+};
+
 const valueType = (field) => {
   if (field.name === 'command' && field.kind === 'scalar' && field.type === 'uint8_t') return 'TCommand';
 
@@ -186,6 +261,7 @@ const run = async () => {
   const source = await fs.readFile(pathProtocol, 'utf8');
   const protocol = parseProtocol(source, { file: 'src/const/protocol.h' });
   const dataJson = await mergeJsonFiles(pathJson);
+  validateConstants(dataJson.constants);
   await filterLocales(dataJson);
   await filterDashboard(dataJson);
 
