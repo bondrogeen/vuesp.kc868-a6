@@ -322,12 +322,6 @@ void onRecovery(AsyncWebServerRequest* request) {
 //   response->write((const uint8_t *)&infoFS, sizeof(infoFS));
 //   request->send(response);
 // }
-void onCmd(AsyncWebServerRequest* request) {
-  // TODO(bytecode): rework /cmd for the new script engine (run by name or a
-  // compiled container). Legacy text-script execution is disabled for now.
-  request->send(501, RES_TYPE_JSON, status(0));
-}
-
 void onRoot(AsyncWebServerRequest* request) {
   if (!LittleFS.exists("/www/index.html") && !LittleFS.exists("/www/index.html.gz")) {
     request->redirect("/recovery");
@@ -584,7 +578,6 @@ void setupServer() {
   server.serveStatic("/", LittleFS, "/www/").setCacheControl("no-store");
 
   server.on("/fs", HTTP_ANY, onReqUpload, onUpload);
-  server.on("/cmd", HTTP_GET, onCmd);
   server.on("/update", HTTP_POST, onReqUpdate, onUpdate);
   server.on("/recovery", HTTP_GET, onRecovery);
 

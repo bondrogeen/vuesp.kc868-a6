@@ -2,7 +2,7 @@
 
 KC868-A6: 6 входов и 6 выходов.
 
-Проект собран на базе [Vuesp](https://github.com/bondrogeen/vuesp) (шаблон `378d6a0`): прошивка **6.0.0** PlatformIO + web UI **6.0.0** на Vue 3 и `vuesp-components@6.0.0`.
+Проект собран на базе [Vuesp](https://github.com/bondrogeen/vuesp) (шаблон `378d6a0`): прошивка **6.1.0** PlatformIO + web UI **6.1.0** на Vue 3 и `vuesp-components@6.0.1`.
 
 ## Документация
 

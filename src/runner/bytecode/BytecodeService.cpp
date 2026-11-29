@@ -104,6 +104,7 @@ void BytecodeService::begin() {
   _packError = PackError::NONE;
 
   _vm.setCapabilities(kCaps);
+  _vm.setDataProvider(&BytecodeService::dataThunk, this);
   _vm.setScriptResolver(&BytecodeService::resolveThunk, this);
 
   // Seed the factory scripts only when there is no pack and no recoverable
@@ -124,6 +125,19 @@ void BytecodeService::begin() {
 }
 
 void BytecodeService::loop(uint32_t now) { _vm.update(now); }
+
+bool BytecodeService::addData(const char* name, void* base, const DataField* fields,
+                              uint8_t count) {
+  return _data.add(name, base, fields, count);
+}
+
+void BytecodeService::clearData() { _data.clear(); }
+
+bool BytecodeService::dataThunk(const char* id, DataKind kind, DataValue& value,
+                                bool write, void* userData) {
+  if (!userData) return false;
+  return static_cast<BytecodeService*>(userData)->_data.access(id, kind, value, write);
+}
 
 bool BytecodeService::loadToc() {
   _packValid = false;

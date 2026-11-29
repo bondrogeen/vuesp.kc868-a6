@@ -8,8 +8,7 @@ export interface BytecodeExample {
 export const BYTECODE_EXAMPLES: readonly BytecodeExample[] = [
   {
     name: 'boot',
-    source: `$display = 'boot';
-log('boot start');
+    source: `log('boot', $info.firmware);
 $p13 = 128;
 wait(500ms);
 $p13 = 0;
@@ -71,13 +70,15 @@ log('new', get($a0, 0));
 `,
   },
   {
-    name: 'display',
-    source: `$display = 'BC-OK';
+    name: 'info',
+    source: `log('info', $info.firmware, $info.date);
+$info.date = 1700000000;
+log('date', $info.date);
 `,
   },
   {
     name: 'chain',
-    source: `call('display');
+    source: `call('info');
 call('blink');
 `,
   },

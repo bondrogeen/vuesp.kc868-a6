@@ -21,11 +21,11 @@ function ok(result: CompileResult): Uint8Array {
 const constantsManifest: CapabilityManifest = {
   ...DEFAULT_MANIFEST,
   constants: [
-    { name: 'DEF_UDP_TEXT', type: 'int', value: 0, group: 'udp', description: 'Text, 31 chars max' },
-    { name: 'DEF_UDP_INT', type: 'int', value: 1, group: 'udp', description: 'int32' },
-    { name: 'DEF_UDP_UINT', type: 'int', value: 2, group: 'udp', description: 'uint32' },
-    { name: 'DEF_UDP_FLOAT', type: 'int', value: 3, group: 'udp', description: 'float32' },
-    { name: 'DEF_UDP_BYTES', type: 'int', value: 4, group: 'udp', description: 'Bytes, 64 max' },
+    { name: 'DEF_UDP_TEXT', type: 'int', value: 0, group: 'udp', result: 'string', description: 'Text, 31 chars max' },
+    { name: 'DEF_UDP_INT', type: 'int', value: 1, group: 'udp', result: 'number', description: 'int32' },
+    { name: 'DEF_UDP_UINT', type: 'int', value: 2, group: 'udp', result: 'number', description: 'uint32' },
+    { name: 'DEF_UDP_FLOAT', type: 'int', value: 3, group: 'udp', result: 'number', description: 'float32' },
+    { name: 'DEF_UDP_BYTES', type: 'int', value: 4, group: 'udp', result: 'array', description: 'Bytes, 64 max' },
   ],
   constantArgs: { udpData: ['udp'] },
 };
@@ -91,6 +91,46 @@ test('udpData constant compiles to the same bytecode as its value', () => {
 test('udpData decompiles its argument back to a constant', () => {
   const result = roundTrip('$u0 = udpData(2);', constantsManifest);
   assert.match(result.source, /udpData\(DEF_UDP_UINT\)/);
+});
+
+test('udpData constant assignment checks the target type', () => {
+  assert.equal(compile('$u1 = udpData(DEF_UDP_UINT);', { manifest: constantsManifest }).ok, true);
+  assert.equal(compile('$s0 = udpData(DEF_UDP_TEXT);', { manifest: constantsManifest }).ok, true);
+  assert.equal(compile('$a1 = udpData(DEF_UDP_BYTES);', { manifest: constantsManifest }).ok, true);
+
+  const numericFromArray = compile('$u1 = udpData(DEF_UDP_BYTES);', { manifest: constantsManifest });
+  assert.equal(numericFromArray.ok, false);
+  assert.equal(numericFromArray.errors[0]?.code, 'E_TYPE');
+
+  const stringFromNumber = compile('$s0 = udpData(DEF_UDP_UINT);', { manifest: constantsManifest });
+  assert.equal(stringFromNumber.ok, false);
+  assert.equal(stringFromNumber.errors[0]?.code, 'E_TYPE');
+
+  const arrayFromNumber = compile('$a1 = udpData(DEF_UDP_UINT);', { manifest: constantsManifest });
+  assert.equal(arrayFromNumber.ok, false);
+  assert.equal(arrayFromNumber.errors[0]?.code, 'E_TYPE');
+});
+
+test('dynamic udpData type stays unchecked', () => {
+  const result = compile(
+    "on('udp', (peer, type, size) => { $u1 = udpData(type); });",
+    { manifest: constantsManifest },
+  );
+  assert.equal(result.ok, true);
+});
+
+test('grouped constants do not leak into unrelated expressions', () => {
+  const result = roundTrip('fade(0, 0, 1000);\n$u0 = 0;\n$u1 = 1;', constantsManifest);
+  assert.doesNotMatch(result.source, /DEF_UDP_/);
+});
+
+test('ungrouped constants still decompile globally', () => {
+  const manifest: CapabilityManifest = {
+    ...DEFAULT_MANIFEST,
+    constants: [{ name: 'DEF_ZERO', type: 'int', value: 0, description: 'zero' }],
+  };
+  const result = roundTrip('$u0 = 0;', manifest);
+  assert.match(result.source, /DEF_ZERO/);
 });
 
 test('string, float and bool constants round-trip', () => {
@@ -203,8 +243,8 @@ test('array literal and indexing round-trip', () => {
 });
 
 test('data provider assignment round-trips', () => {
-  const result = roundTrip("$display = 'hello';");
-  assert.match(result.source, /\$display = 'hello';/);
+  const result = roundTrip('$info.date = 1700000000;');
+  assert.match(result.source, /\$info\.date = 1700000000;/);
 });
 
 test('comments are ignored', () => {

@@ -53,7 +53,7 @@ class BytecodeVM {
   void setCapabilities(const Capabilities& caps);
   const Capabilities& capabilities() const { return _caps; }
 
-  void setDataProvider(DataProvider provider);
+  void setDataProvider(DataProvider provider, void* userData = nullptr);
   void setLogProvider(LogProvider provider);
   void setPortProvider(PortProvider provider);
   void setStateChangeProvider(StateChangeProvider provider);
@@ -158,6 +158,7 @@ class BytecodeVM {
   uint8_t _nextContext;
 
   DataProvider _dataProvider;
+  void* _dataProviderData;
   LogProvider _logProvider;
   PortProvider _portProvider;
   StateChangeProvider _stateChangeProvider;

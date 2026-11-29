@@ -3,7 +3,6 @@
 #include "../config/ConfigStore.h"
 #include "../const/features.h"
 #if VUESP_SCRIPT
-#include "../data/DataRegistry.h"
 #include "../data/DataSchema.h"
 #include "../diag/diag.h"
 #include "../files/files.h"
@@ -40,7 +39,6 @@ PortDevice portsDevice[PORTS_LEN] = {
 };
 
 // Function ids come from vuesp.config.yaml (script.functions).
-static constexpr uint8_t kFunctionHttp = 3;
 static constexpr uint8_t kFunctionInput = 6;
 static constexpr uint8_t kFunctionOutput = 7;
 static constexpr uint8_t kRelayMask = 0x3F;
@@ -188,62 +186,6 @@ void deviceGPIO(Port* port, uint8_t type) {
 }
 
 #if VUESP_SCRIPT
-static char displayBuffer[65] = "5";
-
-bool dataProvider(const char* id, DataKind kind, DataValue& value, bool write) {
-#if VUESP_LOG_LEVEL >= 3
-  Serial.print(id);
-  Serial.print(write ? "WRITE" : "READ");
-  Serial.print(" kind=");
-  Serial.println(kind);
-#endif
-
-  if (strcmp(id, "$display") == 0) {
-    if (write) {
-      if (kind == KIND_STRING) {
-        char buf[65];
-        uint8_t len = value.stringVal.len;
-        if (len > 64) len = 64;
-        strncpy(buf, (char*)value.stringVal.data, len);
-        buf[len] = '\0';
-        strcpy(displayBuffer, buf);
-#if VUESP_LOG_LEVEL >= 3
-        Serial.print("DISPLAY: ");
-        Serial.println(buf);
-#endif
-      } else if (kind == KIND_INT) {
-        snprintf(displayBuffer, sizeof(displayBuffer), "%d", value.intVal);
-      } else if (kind == KIND_UINT) {
-        snprintf(displayBuffer, sizeof(displayBuffer), "%u", value.uintVal);
-      } else if (kind == KIND_FLOAT) {
-        snprintf(displayBuffer, sizeof(displayBuffer), "%.2f", value.floatVal);
-      }
-      return true;
-    }
-
-    if (kind == KIND_STRING) {
-      value.stringVal.data = (uint8_t*)displayBuffer;
-      value.stringVal.len = strlen(displayBuffer);
-    } else if (kind == KIND_INT) {
-      value.intVal = atoi(displayBuffer);
-    } else if (kind == KIND_UINT) {
-      value.uintVal = (uint32_t)atoi(displayBuffer);
-    } else if (kind == KIND_FLOAT) {
-      value.floatVal = atof(displayBuffer);
-    }
-    return true;
-  }
-  return dataRegistry.access(id, kind, value, write);
-}
-
-bool httpHandler(uint8_t paramCount, const Value* params, Value& result, void* userData) {
-  if (paramCount < 2) return false;
-
-  result.type = VAL_INT;
-  result.intVal = 200;
-  return true;
-}
-
 bool inputHandler(uint8_t paramCount, const Value* params, Value& result, void* userData) {
   if (paramCount != 1) return false;
   const uint32_t pin = params[0].uintVal;
@@ -298,10 +240,8 @@ bool outputHandler(uint8_t paramCount, const Value* params, Value& result, void*
 
 void setupDevice() {
 #if VUESP_SCRIPT
-  dataRegistry.add("device", &device, kDeviceFields, kDeviceFieldCount);
-  dataRegistry.add("info", &infoFS, kInfoFields, kInfoFieldCount);
-  bytecodeService.vm().setDataProvider(dataProvider);
-  bytecodeService.vm().registerFunction(kFunctionHttp, httpHandler);
+  bytecodeService.addData("device", &device, kDeviceFields, kDeviceFieldCount);
+  bytecodeService.addData("info", &infoFS, kInfoFields, kInfoFieldCount);
   bytecodeService.vm().registerFunction(kFunctionInput, inputHandler);
   bytecodeService.vm().registerFunction(kFunctionOutput, outputHandler);
 #endif

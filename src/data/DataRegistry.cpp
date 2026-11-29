@@ -2,8 +2,6 @@
 
 #include <string.h>
 
-DataRegistry dataRegistry;
-
 void DataRegistry::clear() {
   memset(_entries, 0, sizeof(_entries));
   memset(_hex, 0, sizeof(_hex));

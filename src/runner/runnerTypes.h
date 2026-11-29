@@ -69,7 +69,8 @@ typedef bool (*ExternalFunction)(
     Value& result,
     void* userData);
 
-typedef bool (*DataProvider)(const char* id, DataKind kind, DataValue& value, bool write);
+typedef bool (*DataProvider)(const char* id, DataKind kind, DataValue& value, bool write,
+                             void* userData);
 typedef void (*LogProvider)(const char* message);
 typedef bool (*PortProvider)(uint8_t gpio, uint8_t action, uint16_t& value);
 typedef void (*StateChangeProvider)(uint8_t gpio, uint16_t newValue);

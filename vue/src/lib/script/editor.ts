@@ -559,7 +559,8 @@ export function getCompletions(
   const callMatch = before.match(/call\(\s*(['"])([a-zA-Z0-9_-]*)$/);
   if (callMatch) {
     const range = stringNameRangeAt(source, caret);
-    const prefix = range.text;
+    const prefix = source.slice(range.start, caret);
+    if (!force && prefix.length === 0 && range.text.length > 0) return null;
     const start = range.start;
     const items = scriptNames
       .filter((name) => name.toLowerCase().startsWith(prefix.toLowerCase()))
@@ -576,7 +577,8 @@ export function getCompletions(
   const onMatch = before.match(/on\(\s*(['"])([a-zA-Z0-9_]*)$/);
   if (onMatch) {
     const range = stringNameRangeAt(source, caret);
-    const prefix = range.text;
+    const prefix = source.slice(range.start, caret);
+    if (!force && prefix.length === 0 && range.text.length > 0) return null;
     const start = range.start;
     const items = manifest.events
       .filter((event) => event.name.toLowerCase().startsWith(prefix.toLowerCase()))
@@ -618,7 +620,10 @@ export function getCompletions(
     const constantGroup = manifest.constantArgs?.[call.name]?.[call.argIndex];
     if (constantGroup) {
       const valueRange = rangeAt(source, caret, (char) => /[A-Za-z0-9_$.'"-]/.test(char));
-      const typed = valueRange.text.replace(/^['"]|['"]$/g, '');
+      const typed = source.slice(valueRange.start, caret).replace(/^['"]|['"]$/g, '');
+      if (!force && typed.length === 0 && valueRange.text.replace(/^['"]|['"]$/g, '').length > 0) {
+        return null;
+      }
       const lower = typed.toLowerCase();
       const normalize = (entry: string): string =>
         entry.replace(/^['"]|['"]$/g, '').toLowerCase();
@@ -673,7 +678,7 @@ export function getCompletions(
   }
 
   const range = wordRangeAt(source, caret);
-  const prefix = range.text;
+  const prefix = source.slice(range.start, caret);
   if (!prefix && !force) return null;
 
   const start = range.start;

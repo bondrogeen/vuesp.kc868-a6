@@ -40,6 +40,7 @@ import type {
   FunctionSpec,
   IConstantSpec,
   LValue,
+  TConstantResult,
   NumberExpr,
   OnStmt,
   Program,
@@ -331,6 +332,7 @@ export class BytecodeCompiler {
       case 'assign': {
         this.validateTarget(stmt.target);
         this.validateExpr(stmt.value, true);
+        this.validateAssignmentType(stmt.target, stmt.value);
         if (stmt.target.kind === 'var' && stmt.target.slot?.type === 'p' && isNumericLiteral(stmt.value)) {
           const value = stmt.value.value;
           if (value < 0 || value > 255) {
@@ -368,6 +370,44 @@ export class BytecodeCompiler {
         }
         return;
     }
+  }
+
+  private validateAssignmentType(target: LValue, value: Expr): void {
+    if (value.kind !== 'call' || value.name !== 'udpData' || value.args.length !== 1) return;
+    const arg = value.args[0];
+    if (!arg || arg.kind !== 'constant') return;
+    const constant = this.findConstant(arg.name);
+    if (!constant?.result) return;
+    const targetType = this.targetResultType(target);
+    if (targetType !== 'unknown' && targetType !== constant.result) {
+      throw new ScriptError(
+        'E_TYPE',
+        `cannot assign ${constant.result} to ${targetType}`,
+        value.pos,
+      );
+    }
+  }
+
+  private targetResultType(target: LValue): TConstantResult | 'unknown' {
+    if (target.kind === 'var') {
+      switch (target.slot?.type) {
+        case 's':
+          return 'string';
+        case 'a':
+          return 'array';
+        case 'u':
+        case 'i':
+        case 'f':
+        case 'p':
+          return 'number';
+        default:
+          return 'unknown';
+      }
+    }
+    if (target.kind === 'index') return 'number';
+    const spec = this.dataVar(target.name);
+    if (!spec) return 'unknown';
+    return spec.kind === 'string' ? 'string' : 'number';
   }
 
   private validateTarget(target: LValue): void {

@@ -264,6 +264,15 @@ const onRunNamed = async (scriptName: string) => {
   }
 };
 
+const onRunShortcut = async () => {
+  if (!name.value) return;
+  if (isDirty.value) {
+    await onSaveScript(true);
+    return;
+  }
+  await onRunNamed(name.value);
+};
+
 const onStopNamed = async (scriptName: string) => {
   try {
     if (!(await onStop(scriptName))) return;
@@ -534,6 +543,8 @@ onMounted(async () => {
       :line-count="lineCount"
       :byte-count="byteCount"
       :stack-max="stackMax"
+      @save="onSaveScript(false)"
+      @run="onRunShortcut"
     />
 
     <ScriptStudioLogs :name="name" :logs="logs" @clear="onClearLogs" />

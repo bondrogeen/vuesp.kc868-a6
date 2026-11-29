@@ -19,6 +19,7 @@ export const useBytecodeCompile = (scriptConstants?: Ref<IScriptConstants>) => {
       name,
       type: item.type ?? inferConstantType(item.value),
       value: item.value,
+      result: item.result,
       group: item.group,
       description: item.description,
     }));

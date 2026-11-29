@@ -344,11 +344,13 @@ export interface VarCounts {
 }
 
 export type TConstantType = 'int' | 'uint' | 'float' | 'string' | 'bool';
+export type TConstantResult = 'number' | 'string' | 'array';
 
 export interface IConstantSpec {
   readonly name: string;
   readonly type: TConstantType;
   readonly value: number | string | boolean;
+  readonly result?: TConstantResult;
   readonly group?: string;
   readonly description?: string;
 }
@@ -356,6 +358,7 @@ export interface IConstantSpec {
 export interface IScriptConstantDef {
   readonly value: number | string | boolean;
   readonly type?: TConstantType;
+  readonly result?: TConstantResult;
   readonly group?: string;
   readonly description?: string;
 }
@@ -398,7 +401,6 @@ export const DEFAULT_MANIFEST: CapabilityManifest = {
   functions: SCRIPT_FUNCTIONS.map(({ id, name, min, max, ret }) => ({ id, name, min, max, ret })),
   events: SCRIPT_EVENTS.map(({ id, name, params }) => ({ id, name, params })),
   dataVars: [
-    { name: '$display', kind: 'string', writable: true },
     ...SCRIPT_DATA.map((item) => ({
       name: `$${item.struct}.${item.name}`,
       kind: scriptDataKind(item.kind),

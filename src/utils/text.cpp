@@ -40,13 +40,3 @@ void textSanitizeSsid(char* ssid) {
     if (*pos == '\t' || *pos == '\r' || *pos == '\n') *pos = ' ';
   }
 }
-
-// Kept as a general helper; /cmd no longer needs it because AsyncWebServer
-// already URL-decodes request parameters.
-void textReplaceToken(char* buffer, const char* token, char value) {
-  char* pos = buffer;
-  while ((pos = strstr(pos, token)) != nullptr) {
-    *pos = value;
-    memmove(pos + 1, pos + 3, strlen(pos + 3) + 1);
-  }
-}

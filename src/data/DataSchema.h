@@ -23,6 +23,7 @@ static const DataField kInfoFields[] = {
     DATA_FIELD(Info, usedBytes, DATA_R),
     DATA_FIELD(Info, id, DATA_R),
     DATA_FIELD(Info, uptime, DATA_R),
+    DATA_FIELD(Info, date, DATA_RW),
     DATA_FIELD(Info, name, DATA_R),
     DATA_FIELD(Info, board, DATA_R),
     DATA_FIELD(Info, freeHeap, DATA_R),

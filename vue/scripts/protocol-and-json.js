@@ -34,6 +34,7 @@ const mergeJsonFiles = async (path) => {
 };
 
 const CONSTANT_TYPES = ['int', 'uint', 'float', 'string', 'bool'];
+const CONSTANT_RESULTS = ['number', 'string', 'array'];
 
 const validateConstants = (constants) => {
   if (constants === undefined) return;
@@ -77,6 +78,9 @@ const validateConstants = (constants) => {
       if (item.type === 'float' && typeof value !== 'number') {
         throw new Error(`constants.json: '${name}.value' must be a number`);
       }
+    }
+    if (item.result !== undefined && !CONSTANT_RESULTS.includes(item.result)) {
+      throw new Error(`constants.json: '${name}.result' must be one of ${CONSTANT_RESULTS.join(', ')}`);
     }
     if (item.group !== undefined) {
       if (typeof item.group !== 'string' || !/^[a-z][a-z0-9_]*$/.test(item.group)) {

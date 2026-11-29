@@ -140,6 +140,7 @@ BytecodeVM::BytecodeVM()
       _scratchUsed(0),
       _nextContext(0),
       _dataProvider(nullptr),
+      _dataProviderData(nullptr),
       _logProvider(nullptr),
       _portProvider(nullptr),
       _stateChangeProvider(nullptr),
@@ -361,7 +362,10 @@ uint8_t* BytecodeVM::arrayLen(const ScriptVars& vars) const {
 
 void BytecodeVM::setCapabilities(const Capabilities& caps) { _caps = caps; }
 
-void BytecodeVM::setDataProvider(DataProvider provider) { _dataProvider = provider; }
+void BytecodeVM::setDataProvider(DataProvider provider, void* userData) {
+  _dataProvider = provider;
+  _dataProviderData = userData;
+}
 void BytecodeVM::setLogProvider(LogProvider provider) { _logProvider = provider; }
 void BytecodeVM::setPortProvider(PortProvider provider) { _portProvider = provider; }
 void BytecodeVM::setStateChangeProvider(StateChangeProvider provider) {
@@ -1080,7 +1084,7 @@ bool BytecodeVM::readData(const ContainerView& view, uint16_t nameConst, uint8_t
   DataValue dataValue;
   memset(&dataValue, 0, sizeof(dataValue));
   const DataKind dataKind = toDataKind(kind);
-  if (!_dataProvider(name, dataKind, dataValue, false)) return false;
+  if (!_dataProvider(name, dataKind, dataValue, false, _dataProviderData)) return false;
 
   switch (dataKind) {
     case KIND_INT:
@@ -1140,7 +1144,7 @@ bool BytecodeVM::writeData(const ContainerView& view, uint16_t nameConst, const 
     default:
       return false;
   }
-  return _dataProvider(name, kind, dataValue, true);
+  return _dataProvider(name, kind, dataValue, true, _dataProviderData);
 }
 
 bool BytecodeVM::binaryOp(Context& ctx, Opcode op) {

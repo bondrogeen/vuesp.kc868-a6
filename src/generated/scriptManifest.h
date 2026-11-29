@@ -65,7 +65,6 @@ static const vuesp::bytecode::FunctionSpec kScriptFunctions[] = {
     {1, "fade", 3, 3, vuesp::bytecode::VALUE_INT, "PWM fade"},
     {2, "udp", 2, 2, vuesp::bytecode::VALUE_INT, "send UDP data"},
     {8, "udpData", 1, 1, vuesp::bytecode::VALUE_ANY, "read UDP payload"},
-    {3, "http", 2, 5, vuesp::bytecode::VALUE_INT, "HTTP request"},
 #if VUESP_MODBUS
     {4, "var", 1, 2, vuesp::bytecode::VALUE_FLOAT, "Modbus variable"},
 #endif

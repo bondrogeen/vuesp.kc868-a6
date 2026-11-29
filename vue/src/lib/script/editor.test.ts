@@ -66,7 +66,7 @@ test('on context suggests event names only', () => {
 
 test('slot prefix suggests slots and data vars', () => {
   assert.ok(labels('$u').includes('$u0'));
-  assert.ok(labels('$d').includes('$display'));
+  assert.ok(labels('$info.').includes('$info.freeHeap'));
 });
 
 test('completion uses the whole word under the caret', () => {
@@ -95,7 +95,6 @@ test('device fields are suggested as data paths', () => {
   assert.ok(items.includes('$device.analog'));
   assert.ok(items.includes('$device.message'));
   assert.ok(items.includes('$device.now'));
-  assert.ok(!items.includes('$display'));
 });
 
 const peers = [
@@ -204,6 +203,17 @@ test('udpData numeric argument filters and inserts a constant name', () => {
   assert.ok(result);
   assert.ok(result.items.some((item) => item.insert === 'DEF_UDP_UINT'));
   assert.ok(!result.items.some((item) => item.insert === 'DEF_UDP_TEXT'));
+});
+
+test('caret at the start of a word does not open suggestions', () => {
+  assert.equal(getCompletions('log', 0, manifest, scripts), null);
+  assert.equal(getCompletions('udpData(DEF_UDP_UINT)', 8, constantsManifest, scripts), null);
+});
+
+test('caret inside a word still opens suggestions', () => {
+  const result = getCompletions('log', 1, manifest, scripts);
+  assert.ok(result);
+  assert.ok(result.items.some((item) => item.label === 'log'));
 });
 
 test('constants are highlighted', () => {

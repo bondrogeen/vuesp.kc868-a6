@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "../../const/protocol.h"
+#include "../../data/DataRegistry.h"
 #include "./BytecodePack.h"
 #include "./BytecodeVM.h"
 
@@ -44,6 +45,9 @@ class BytecodeService {
   uint8_t lastErrorCode() const;
   uint16_t lastErrorPc() const;
 
+  bool addData(const char* name, void* base, const DataField* fields, uint8_t count);
+  void clearData();
+
   String capabilitiesJson() const;
   String listJson() const;
 
@@ -68,6 +72,7 @@ class BytecodeService {
   };
 
   vuesp::bytecode::BytecodeVM _vm;
+  DataRegistry _data;
   Slot _slots[kCacheSlots];
   ScriptRef _refs[vuesp::bytecode::kPackMaxEntries];
 
@@ -89,6 +94,8 @@ class BytecodeService {
   static bool resolveThunk(void* userData, const char* name, uint8_t& id,
                            const uint8_t*& data, uint16_t& size,
                            vuesp::bytecode::VmError& error);
+  static bool dataThunk(const char* id, DataKind kind, DataValue& value, bool write,
+                        void* userData);
 
   void rebuildRefs();
   int8_t findSlot(uint8_t id) const;

@@ -13,7 +13,6 @@ using namespace vuesp::bytecode;
 static const FunctionSpec kFunctions[] = {
     {1, "fade", 3, 3, VALUE_INT},
     {2, "udp", 1, 2, VALUE_INT},
-    {3, "http", 2, 5, VALUE_INT},
 };
 
 static const EventSpec kEvents[] = {
@@ -34,7 +33,7 @@ static const Capabilities kCaps = {
     300,
     3000,
     kFunctions,
-    3,
+    2,
     kEvents,
     4,
 };
@@ -142,14 +141,14 @@ static void testFuzzParse() {
 // VM tests
 
 static uint16_t g_ports[64];
-static char g_display[64];
+static uint32_t g_date;
 static char g_log[256];
 static bool g_hasFade;
 static int32_t g_fadeArgs[3];
 
 static void resetVmState() {
   memset(g_ports, 0, sizeof(g_ports));
-  memset(g_display, 0, sizeof(g_display));
+  g_date = 0;
   memset(g_log, 0, sizeof(g_log));
   memset(g_fadeArgs, 0, sizeof(g_fadeArgs));
   g_hasFade = false;
@@ -166,18 +165,15 @@ static bool testPortProvider(uint8_t gpio, uint8_t action, uint16_t& value) {
   return true;
 }
 
-static bool testDataProvider(const char* id, DataKind kind, DataValue& value, bool write) {
-  if (strcmp(id, "$display") != 0) return false;
+static bool testDataProvider(const char* id, DataKind kind, DataValue& value, bool write,
+                             void*) {
+  if (strcmp(id, "$info.date") != 0) return false;
   if (write) {
-    if (kind != KIND_STRING) return false;
-    uint16_t len = value.stringVal.len;
-    if (len >= sizeof(g_display)) len = sizeof(g_display) - 1;
-    if (len > 0 && value.stringVal.data) memcpy(g_display, value.stringVal.data, len);
-    g_display[len] = '\0';
+    if (kind != KIND_UINT) return false;
+    g_date = value.uintVal;
     return true;
   }
-  value.stringVal.data = (uint8_t*)g_display;
-  value.stringVal.len = (uint8_t)strlen(g_display);
+  value.uintVal = g_date;
   return true;
 }
 
@@ -200,7 +196,7 @@ static bool testFadeHandler(uint8_t count, const Value* params, Value& result, v
 static void setupVm(BytecodeVM& vm) {
   vm.setCapabilities(kCaps);
   vm.setPortProvider(testPortProvider);
-  vm.setDataProvider(testDataProvider);
+  vm.setDataProvider(testDataProvider, nullptr);
   vm.setLogProvider(testLogProvider);
   vm.registerFunction(1, testFadeHandler);
 }
@@ -309,7 +305,7 @@ static void testVmData() {
   setupVm(vm);
   resetVmState();
   expect(runFixture(vm, "data", 1), "data runs");
-  expect(strcmp(g_display, "hello") == 0, "data display");
+  expect(g_date == 1700000000u, "data date written");
 }
 
 static void testVmExternal() {
@@ -437,8 +433,8 @@ static void testVmDataRead() {
   setupVm(vm);
   resetVmState();
   expect(runFixture(vm, "data_read", 1), "data_read runs");
-  expect(strcmp(g_display, "hi") == 0, "data written");
-  expect(strcmp(vm.getStringVar(0), "hi") == 0, "data read");
+  expect(g_date == 1800000000u, "data written");
+  expect(vm.getUintVar(0) == 1800000000u, "data read");
 }
 
 static void testVmHandlerReturn() {

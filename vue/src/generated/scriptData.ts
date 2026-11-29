@@ -11,6 +11,7 @@ export const SCRIPT_DATA = [
   { struct: 'info', name: 'usedBytes', kind: 'uint', size: 4, writable: false },
   { struct: 'info', name: 'id', kind: 'uint', size: 4, writable: false },
   { struct: 'info', name: 'uptime', kind: 'uint', size: 8, writable: false },
+  { struct: 'info', name: 'date', kind: 'uint', size: 4, writable: true },
   { struct: 'info', name: 'name', kind: 'string', size: 20, writable: false },
   { struct: 'info', name: 'board', kind: 'uint', size: 4, writable: false },
   { struct: 'info', name: 'freeHeap', kind: 'uint', size: 4, writable: false },

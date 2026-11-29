@@ -160,11 +160,6 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           headers: authHeader ? { Authorization: authHeader } : undefined,
         },
-        '/cmd': {
-          target: `http://${ip}`,
-          changeOrigin: true,
-          headers: authHeader ? { Authorization: authHeader } : undefined,
-        },
         '/update': {
           target: `http://${ip}`,
           changeOrigin: true,

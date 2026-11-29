@@ -256,7 +256,7 @@ export const startMockDevice = async ({ port = 4173, silent = false, root = DEFA
       return;
     }
 
-    if (['/cmd', '/update'].includes(url.pathname)) {
+    if (url.pathname === '/update') {
       sendJson(200, { state: 1 });
       return;
     }

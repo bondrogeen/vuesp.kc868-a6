@@ -33,7 +33,6 @@ export const SCRIPT_FUNCTIONS = [
   { id: 1, name: 'fade', min: 3, max: 3, ret: 'int', description: 'PWM fade' },
   { id: 2, name: 'udp', min: 2, max: 2, ret: 'int', description: 'send UDP data' },
   { id: 8, name: 'udpData', min: 1, max: 1, ret: 'any', description: 'read UDP payload' },
-  { id: 3, name: 'http', min: 2, max: 5, ret: 'int', description: 'HTTP request' },
   { id: 4, name: 'var', min: 1, max: 2, ret: 'float', description: 'Modbus variable' },
   { id: 5, name: 'modbus', min: 2, max: 3, ret: 'float', description: 'Modbus operation' },
   { id: 14, name: 'ds', min: 1, max: 1, ret: 'float', description: 'Dallas temperature' },

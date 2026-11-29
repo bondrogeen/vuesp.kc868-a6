@@ -16,6 +16,7 @@ const initialState = (): IWebSocketStore => ({
       totalBytes: 0,
       usedBytes: 0,
       uptime: 0,
+      date: 0,
       name: '',
       board: 0,
       freeHeap: 0,

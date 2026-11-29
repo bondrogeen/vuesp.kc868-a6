@@ -158,6 +158,7 @@ export const installDemoRuntime = (): void => {
 			usedBytes: 214 * 1024,
 			id: 0xda129b,
 			uptime: 4 * 3600 + 45 * 60 + 19,
+			date: Math.floor(Date.now() / 1000),
 			name: 'VUESP-DEMO',
 			board: 1,
 			freeHeap: 148 * 1024,
@@ -397,7 +398,7 @@ export const installDemoRuntime = (): void => {
 			if (file === '/tmp/gpio.bin') return textResponse('');
 			return new Response('Not found', { status: 404 });
 		}
-		if (path.endsWith('/cmd') || path.endsWith('/update')) return jsonResponse({ state: 1 });
+		if (path.endsWith('/update')) return jsonResponse({ state: 1 });
 		return nativeFetch(input, init);
 	};
 

@@ -39,6 +39,5 @@ class DataRegistry {
                   const DataValue& value);
 };
 
-extern DataRegistry dataRegistry;
 
 #endif

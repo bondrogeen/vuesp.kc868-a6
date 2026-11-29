@@ -54,6 +54,7 @@ export const STRUCTS = {
     { name: 'usedBytes', type: 'uint32_t' },
     { name: 'id', type: 'uint32_t' },
     { name: 'uptime', type: 'uint64_t' },
+    { name: 'date', type: 'uint32_t' },
     { name: 'name', type: 'char', dimensions: [20] },
     { name: 'board', type: 'uint32_t' },
     { name: 'freeHeap', type: 'uint32_t' },
@@ -333,6 +334,7 @@ export interface IInfo {
   usedBytes: number;
   id: number;
   uptime: number;
+  date: number;
   name: string;
   board: number;
   freeHeap: number;

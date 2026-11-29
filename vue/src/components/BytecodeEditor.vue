@@ -40,6 +40,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:modelValue': [value: string];
+  save: [];
+  run: [];
 }>();
 
 const root = ref<HTMLDivElement | null>(null);
@@ -76,7 +78,10 @@ let editorPadTop = 12;
 
 const errorRanges = computed<ErrorRange[]>(() => computeErrorRanges(props.modelValue, props.errors));
 const allSuggestions = computed<readonly ISuggestion[]>(() => [
-  ...DEFAULT_SUGGESTIONS.filter((item) => item.type === 'func' && item.label !== 'on'),
+  // `http` was removed from the firmware; filtered until vuesp-components is released.
+  ...DEFAULT_SUGGESTIONS.filter(
+    (item) => item.type === 'func' && item.label !== 'on' && item.label !== 'http',
+  ),
   ...props.deviceSuggestions,
 ]);
 const selectedItem = computed(() => suggestions.value[selected.value]);
@@ -290,7 +295,315 @@ function acceptSuggestion(index: number) {
   closeSuggestions();
 }
 
+function selectedLineRange(): { start: number; end: number } {
+  const input = textarea.value;
+  const text = props.modelValue;
+  if (!input) return { start: 0, end: 0 };
+  const selStart = input.selectionStart;
+  const selEnd = input.selectionEnd;
+  const start = text.lastIndexOf('\n', Math.max(0, selStart - 1)) + 1;
+  let end = text.indexOf('\n', Math.max(selEnd, selStart));
+  end = end < 0 ? text.length : end + 1;
+  if (selEnd > selStart && text[selEnd - 1] === '\n') end = selEnd;
+  return { start, end };
+}
+
+function replaceRange(next: string, selectionStart: number, selectionEnd: number): void {
+  emit('update:modelValue', next);
+  void nextTick(() => {
+    const input = textarea.value;
+    if (!input) return;
+    input.focus();
+    input.setSelectionRange(selectionStart, selectionEnd);
+    syncScroll();
+    updateSuggestions();
+  });
+}
+
+function moveSelectedLines(direction: -1 | 1): boolean {
+  const text = props.modelValue;
+  const { start, end } = selectedLineRange();
+  if (end <= start) return false;
+
+  if (direction < 0) {
+    if (start === 0) return false;
+    const prevStart = text.lastIndexOf('\n', start - 2) + 1;
+    const prev = text.slice(prevStart, start);
+    const block = text.slice(start, end);
+    replaceRange(text.slice(0, prevStart) + block + prev + text.slice(end), prevStart, prevStart + block.length);
+    return true;
+  }
+
+  if (end >= text.length) return false;
+  const nextEndRaw = text.indexOf('\n', end);
+  if (nextEndRaw < 0) return false;
+  const nextEnd = nextEndRaw + 1;
+  const next = text.slice(end, nextEnd);
+  const block = text.slice(start, end);
+  replaceRange(text.slice(0, start) + next + block + text.slice(nextEnd), start + next.length, start + next.length + block.length);
+  return true;
+}
+
+function duplicateSelectedLines(): boolean {
+  const text = props.modelValue;
+  const { start, end } = selectedLineRange();
+  const block = text.slice(start, end);
+  if (!block) return false;
+  const needsNewline = !block.endsWith('\n');
+  const insert = needsNewline ? `${block}\n` : block;
+  const next = text.slice(0, start) + block + insert + text.slice(end);
+  const secondStart = start + block.length + (needsNewline ? 1 : 0);
+  replaceRange(next, secondStart, secondStart + block.length);
+  return true;
+}
+
+function toggleSelectedComment(): boolean {
+  const text = props.modelValue;
+  const { start, end } = selectedLineRange();
+  const block = text.slice(start, end);
+  if (!block) return false;
+  const lines = block.split('\n');
+  const content = lines.filter((line) => line.trim().length > 0);
+  const commented = content.length > 0 && content.every((line) => /^\s*\/\//.test(line));
+  const nextLines = lines.map((line) => {
+    if (!line.trim()) return line;
+    if (commented) return line.replace(/^(\s*)\/\/ ?/, '$1');
+    return line.replace(/^(\s*)/, '$1// ');
+  });
+  const replacement = nextLines.join('\n');
+  replaceRange(text.slice(0, start) + replacement + text.slice(end), start, start + replacement.length);
+  return true;
+}
+
+function indentSelectedLines(): boolean {
+  const text = props.modelValue;
+  const { start, end } = selectedLineRange();
+  const block = text.slice(start, end);
+  if (!block) return false;
+  const replacement = block
+    .split('\n')
+    .map((line) => (line.trim() ? `  ${line}` : line))
+    .join('\n');
+  replaceRange(text.slice(0, start) + replacement + text.slice(end), start, start + replacement.length);
+  return true;
+}
+
+function outdentSelectedLines(): boolean {
+  const text = props.modelValue;
+  const { start, end } = selectedLineRange();
+  const block = text.slice(start, end);
+  if (!block) return false;
+  const replacement = block
+    .split('\n')
+    .map((line) => (line.startsWith('  ') ? line.slice(2) : line.startsWith('\t') ? line.slice(1) : line))
+    .join('\n');
+  replaceRange(text.slice(0, start) + replacement + text.slice(end), start, start + replacement.length);
+  return true;
+}
+
+function deleteSelectedLines(): boolean {
+  const text = props.modelValue;
+  const { start, end } = selectedLineRange();
+  if (end <= start) return false;
+
+  let next = text.slice(0, start) + text.slice(end);
+  let caret = start;
+  if (end === text.length && start > 0 && text[start - 1] === '\n') {
+    next = text.slice(0, start - 1) + text.slice(end);
+    caret = start - 1;
+  }
+  replaceRange(next, caret, caret);
+  return true;
+}
+
+function goToLine(): void {
+  const input = textarea.value;
+  if (!input) return;
+  const total = props.modelValue.split('\n').length;
+  const answer = window.prompt('Перейти к строке', '1');
+  if (answer === null) return;
+  const line = Math.max(1, Math.min(total, Number.parseInt(answer, 10) || 1));
+  const lines = props.modelValue.split('\n');
+  let offset = 0;
+  for (let i = 0; i < line - 1; i++) offset += lines[i].length + 1;
+  input.focus();
+  input.setSelectionRange(offset, offset);
+  syncScroll();
+}
+
+function formatSource(): string {
+  const lines = props.modelValue.split('\n');
+  const result: string[] = [];
+  let depth = 0;
+  let inBlockComment = false;
+
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/, '');
+    if (!line.trim()) {
+      result.push('');
+      continue;
+    }
+
+    const trimmed = line.trimStart();
+    let opens = 0;
+    let closes = 0;
+    let leadingCloses = 0;
+    let seenContent = false;
+    let quote = '';
+
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      const next = line[i + 1];
+
+      if (inBlockComment) {
+        if (ch === '*' && next === '/') {
+          inBlockComment = false;
+          i++;
+        }
+        continue;
+      }
+      if (quote) {
+        if (ch === '\\') {
+          i++;
+          continue;
+        }
+        if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === '/' && next === '/') break;
+      if (ch === '/' && next === '*') {
+        inBlockComment = true;
+        i++;
+        continue;
+      }
+      if (ch === "'" || ch === '"') {
+        quote = ch;
+        seenContent = true;
+        continue;
+      }
+      if (ch === '{') {
+        opens++;
+        seenContent = true;
+        continue;
+      }
+      if (ch === '}') {
+        closes++;
+        if (!seenContent) leadingCloses++;
+        seenContent = true;
+        continue;
+      }
+      if (!/\s/.test(ch)) seenContent = true;
+    }
+
+    result.push(`${'  '.repeat(Math.max(0, depth - leadingCloses))}${trimmed}`);
+    depth = Math.max(0, depth + opens - closes);
+  }
+
+  return result.join('\n');
+}
+
+interface IFormatPosition {
+  line: number;
+  column: number;
+  indent: number;
+}
+
+function capturePosition(offset: number): IFormatPosition {
+  const text = props.modelValue;
+  const safe = Math.max(0, Math.min(offset, text.length));
+  const before = text.slice(0, safe);
+  const line = (before.match(/\n/g) ?? []).length;
+  const lineStart = before.lastIndexOf('\n') + 1;
+  const lineEnd = text.indexOf('\n', lineStart);
+  const lineText = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd);
+  return {
+    line,
+    column: safe - lineStart,
+    indent: /^\s*/.exec(lineText)?.[0].length ?? 0,
+  };
+}
+
+function restorePosition(position: IFormatPosition, lines: readonly string[]): number {
+  const lineIndex = Math.max(0, Math.min(position.line, lines.length - 1));
+  const line = lines[lineIndex] ?? '';
+  const indent = /^\s*/.exec(line)?.[0].length ?? 0;
+  const column = Math.max(
+    indent,
+    Math.min(line.length, indent + position.column - position.indent),
+  );
+  let offset = 0;
+  for (let i = 0; i < lineIndex; i++) offset += (lines[i]?.length ?? 0) + 1;
+  return offset + column;
+}
+
+function formatDocument(): void {
+  const input = textarea.value;
+  if (!input) return;
+  const start = capturePosition(input.selectionStart);
+  const end = capturePosition(input.selectionEnd);
+  const next = formatSource();
+  if (next === props.modelValue) return;
+  const lines = next.split('\n');
+  replaceRange(next, restorePosition(start, lines), restorePosition(end, lines));
+}
+
 function onKeydown(event: KeyboardEvent) {
+  const mod = event.ctrlKey || event.metaKey;
+
+  if (mod && event.code === 'KeyS') {
+    event.preventDefault();
+    emit('save');
+    return;
+  }
+
+  if (mod && event.key === 'Enter') {
+    event.preventDefault();
+    emit('run');
+    return;
+  }
+
+  if (mod && event.code === 'KeyD') {
+    event.preventDefault();
+    duplicateSelectedLines();
+    return;
+  }
+
+  if (mod && event.code === 'Slash') {
+    event.preventDefault();
+    toggleSelectedComment();
+    return;
+  }
+
+  if (event.altKey && !mod && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    event.preventDefault();
+    moveSelectedLines(event.key === 'ArrowUp' ? -1 : 1);
+    return;
+  }
+
+  if (event.key === 'Tab' && event.shiftKey) {
+    event.preventDefault();
+    outdentSelectedLines();
+    return;
+  }
+
+  if (mod && event.shiftKey && event.code === 'KeyK') {
+    event.preventDefault();
+    deleteSelectedLines();
+    return;
+  }
+
+  if (mod && event.code === 'KeyG') {
+    event.preventDefault();
+    goToLine();
+    return;
+  }
+
+  if (event.shiftKey && event.altKey && event.code === 'KeyF') {
+    event.preventDefault();
+    formatDocument();
+    return;
+  }
+
   if (event.ctrlKey && event.key === ' ') {
     event.preventDefault();
     updateSuggestions(true);
@@ -320,7 +633,27 @@ function onKeydown(event: KeyboardEvent) {
     }
   }
 
+  if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const input = textarea.value;
+    if (input && input.selectionStart === input.selectionEnd) {
+      event.preventDefault();
+      const caret = input.selectionStart;
+      const lineStart = props.modelValue.lastIndexOf('\n', Math.max(0, caret - 1)) + 1;
+      const beforeLine = props.modelValue.slice(lineStart, caret);
+      const indent = /^\s*/.exec(beforeLine)?.[0] ?? '';
+      const extra = beforeLine.trimEnd().endsWith('{') ? '  ' : '';
+      insertAtCursor(`\n${indent}${extra}`);
+      return;
+    }
+  }
+
   if (event.key === 'Tab' && !event.shiftKey) {
+    const input = textarea.value;
+    if (input && input.selectionStart !== input.selectionEnd) {
+      event.preventDefault();
+      indentSelectedLines();
+      return;
+    }
     event.preventDefault();
     insertAtCursor('  ');
   }

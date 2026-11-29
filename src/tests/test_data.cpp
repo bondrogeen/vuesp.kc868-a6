@@ -4,6 +4,8 @@
 #include "../data/DataRegistry.h"
 #include "../data/DataSchema.h"
 
+static DataRegistry dataRegistry;
+
 static int g_failures = 0;
 
 static void expect(bool condition, const char* message) {
@@ -128,6 +130,7 @@ static void testInfoSchema() {
   info.firmware[2] = 3;
   info.usedBytes = 111;
   info.uptime = 0x123456789ULL;
+  info.date = 1700000000;
   info.freeHeap = 222;
   strcpy(info.name, "node");
 
@@ -143,6 +146,14 @@ static void testInfoSchema() {
 
   expect(dataRegistry.access("$info.uptime", KIND_UINT, value, false), "info uptime read");
   expect(value.uintVal == 0x23456789u, "info uptime low 32 bits");
+
+  expect(dataRegistry.access("$info.date", KIND_UINT, value, false), "info date read");
+  expect(value.uintVal == 1700000000u, "info date value");
+
+  memset(&value, 0, sizeof(value));
+  value.uintVal = 1800000000u;
+  expect(dataRegistry.access("$info.date", KIND_UINT, value, true), "info date write");
+  expect(info.date == 1800000000u, "info date written");
 
   expect(dataRegistry.access("$info.name", KIND_STRING, value, false), "info name read");
   expect(value.stringVal.len == 4 && memcmp(value.stringVal.data, "node", 4) == 0,

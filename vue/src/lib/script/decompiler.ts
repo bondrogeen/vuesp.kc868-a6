@@ -605,7 +605,7 @@ class Decompiler {
         const groups = this.manifest.constantArgs?.[expr.name];
         return {
           ...expr,
-          args: expr.args.map((arg, index) => this.constantize(arg, groups?.[index] ?? group)),
+          args: expr.args.map((arg, index) => this.constantize(arg, groups?.[index] ?? undefined)),
         };
       }
       case 'unary':
@@ -668,15 +668,11 @@ class Decompiler {
     group?: string,
   ): IConstantSpec | null {
     const all = this.manifest.constants ?? [];
-    if (!group) {
-      const matches = all.filter(predicate);
-      return matches.length === 1 ? matches[0] : null;
-    }
-    const grouped = all.filter((item) => item.group === group && predicate(item));
-    if (grouped.length === 1) return grouped[0];
-    if (grouped.length > 1) return null;
-    const global = all.filter(predicate);
-    return global.length === 1 ? global[0] : null;
+    const matches = all.filter((item) => {
+      if (group) return item.group === group && predicate(item);
+      return !item.group && predicate(item);
+    });
+    return matches.length === 1 ? matches[0] : null;
   }
 
   private pop(stack: Expr[], offset: number): Expr {

@@ -7,7 +7,7 @@ export const VUESP_CONFIG = {
     "name": "vuesp.kc868-a6",
     "board": "esp32",
     "buildProfile": "standard",
-    "firmwareVersion": "6.0.0",
+    "firmwareVersion": "6.1.0",
     "deviceName": "vuesp.kc868-a6"
   },
   "features": {
@@ -247,15 +247,6 @@ export const VUESP_CONFIG = {
         "maxArgs": 1,
         "ret": "any",
         "description": "read UDP payload",
-        "requires": null
-      },
-      {
-        "id": 3,
-        "name": "http",
-        "minArgs": 2,
-        "maxArgs": 5,
-        "ret": "int",
-        "description": "HTTP request",
         "requires": null
       },
       {
