@@ -2,7 +2,7 @@
   "name": "vuesp.kc868-a6",
   "private": true,
   "scripts": {
-    "sync": "npx -y vuesp-create@latest sync . --apply",
-    "sync:check": "npx -y vuesp-create@latest sync ."
+    "sync": "npx -y github:bondrogeen/vuesp-create sync . --apply",
+    "sync:check": "npx -y github:bondrogeen/vuesp-create sync ."
   }
 }
