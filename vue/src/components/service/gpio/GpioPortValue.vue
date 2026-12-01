@@ -60,7 +60,7 @@ const onToggle = (value: boolean) => {
 
     <template v-else-if="isInput">
       <span class="font-mono text-sm" :class="port.value ? 'text-green-main' : 'text-gray-main'">
-        {{ port.value ? $t('gpio.high') : $t('gpio.low') }}
+        {{ port.value ? 'HIGH' : 'LOW' }}
       </span>
 
       <span class="font-mono text-sm tabular-nums text-gray-dark-30 dark:text-white">{{ port.value }}</span>

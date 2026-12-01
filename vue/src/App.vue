@@ -37,7 +37,7 @@
             <div class="grid grid-cols-2 gap-2 mt-4">
               <v-button :href="repo" target="_blank" color="gray" variant="soft">Github</v-button>
 
-              <v-button v-if="home" :href="home" target="_blank" color="blue" variant="outline">{{ $t('homepage') }}</v-button>
+              <v-button v-if="home" :href="home" target="_blank" color="blue" variant="outline">Homepage</v-button>
             </div>
           </template>
         </BlockStatus>

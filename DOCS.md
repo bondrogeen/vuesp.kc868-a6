@@ -2,7 +2,7 @@
 
 ![Плата KC868-A6](github/images/kc868-a6/board.svg)
 
-**Коротко:** `vuesp.kc868-a6` — прошивка Vuesp **6.1.0** для платы **KinCony KC868-A6** на ESP32. Шесть оптоизолированных входов и шесть реле подключены через PCF8574 по I2C, часы реального времени DS3231 хранят дату и время, плюс 4 ADC и 2 DAC на свободных GPIO. Web UI — **6.2.0** на текущем шаблоне Vuesp. RS485 используется для Modbus RTU slave/master.
+**Коротко:** `vuesp.kc868-a6` — прошивка Vuesp **6.1.0** (шаблон **6.5.1**) для платы **KinCony KC868-A6** на ESP32. Шесть оптоизолированных входов и шесть реле подключены через PCF8574 по I2C, часы реального времени DS3231 хранят дату и время, плюс 4 ADC и 2 DAC на свободных GPIO. Web UI — **6.2.0** на шаблоне **6.5.1**. RS485 используется для Modbus RTU slave/master.
 
 ## Что это за устройство
 
@@ -105,10 +105,12 @@ DS2438 (влажность/напряжение), DS2408/DS2413 (PIO), DS2450 (�
 - `src/config/ConfigStore.*` — атомарное хранение настроек устройства и портов в `/tmp/config.bin`;
 - `src/diag/` — лог загрузки и loop-метрики;
 - `src/device/device.cpp` — PCF8574, DS3231, обработчики ScriptRunner и опрос входов;
+- `src/device/modbusBoard.cpp` — платовые hooks Modbus: PCF8574, реле, DAC;
 - `src/gpio/gpio.cpp` — порты ESP32, OneWire, ADC/DAC;
 - `src/const/protocol.h` — протокол и `Device` с `input`, `output`, `now`;
 - `src/const/protocol.generated.h`, `vue/src/generated/protocol.ts` — генерируются из `protocol.h`;
 - `src/modbus/` — Modbus RTU slave/master, профиль устройств, raw-тест и запись в точки;
+- `config/modbus/map.yaml` — карта slave/system, из неё генерируются `modbusMap.h` и `modbusMap.json`;
 - `src/serial/` — UART2 и веб-терминал;
 - `vue/json/dashboard.json` — плитки 6 входов, 6 реле, ADC/DAC и RTC.
 
@@ -242,7 +244,7 @@ RS485: **TX GPIO27**, **RX GPIO14**, MAX13487EESA с автоматически�
 При подключении к другой плате проверяйте полярность **A/B** и общий **GND**. На тестовой KC868-A6 с relay-платой обмен пошёл после перестановки A/B.
 
 
-### Slave: карта
+### Slave: фиксированная карта
 
 | Тип | Адрес | Значение |
 | --- | --- | --- |
@@ -262,42 +264,33 @@ RS485: **TX GPIO27**, **RX GPIO14**, MAX13487EESA с автоматически�
 | Holding / Input | `19–20` | Unix time RTC, младшее/старшее слово |
 | Holding / Input | `21` | сырые входы PCF8574 |
 | Holding / Input | `22` | сырые выходы PCF8574 |
-| Holding / Input | `100–131` | динамические slave-значения |
+| Holding / Input | `100–131` | статические slave-значения из `map.yaml` |
 
 Функции: `01`, `02`, `03`, `04`, `05`, `06`, `0F`, `10`. Coils пишут реле; holding `6–7` пишут DAC (FC `06`/`10`). Broadcast-адрес `0`: запись применяется, ответа нет.
 
-### Slave: динамические значения
+### Slave: карта из `config/modbus/map.yaml`
 
-Кроме фиксированной карты можно отдать наружу произвольные значения. Новых структур протокола нет: slave-строка — это `ModbusPoint` с `device = 0xFF`, а источник хранится в `ModbusVar.source[32]` строкой пути.
+Фиксированная карта и статические slave-значения описаны в `config/modbus/map.yaml`. Генератор `scripts/generators/modbus-map.mjs` собирает из него `src/generated/modbusMap.h` для прошивки и `vue/src/generated/modbusMap.json` для web UI; артефакты коммитятся.
 
-- `device = 0xFF` — slave-строка: отдаёт переменную по адресу `100…131`;
-- `source` — путь к значению в дереве данных устройства;
-- переменная без `source` и без точки задаётся скриптом: `var('id', value)`.
+Секция `hardware` задаёт роль, пины, coils/discretes, ADC/DAC и system-регистры. Платовые операции (PCF8574, реле, DAC) вынесены в `src/device/modbusBoard.cpp` через hooks `modbusBoardReadInput`, `modbusBoardReadOutput`, `modbusBoardWriteOutput`, `modbusBoardRead*Raw`, `modbusBoardWriteAnalog`.
 
-Для slave-строки `fc` = `03`/`04`, `type` — `U16/S16/U32/S32/Float32`, `address` — `100…131`, `var` — переменная. Флаг `Writable` разрешает запись из внешнего master (FC `06`/`10`); запись уходит в `source`, если он доступен для записи.
+Секция `slave` описывает статические значения на адресах `100–131`:
 
-Поддерживаемые пути:
+```yaml
+slave:
+  - address: 100
+    name: Датчик
+    type: u16
+    decimals: 1
+    source: port
+    index: 34
+```
 
-| Путь | Пример | Запись |
-| --- | --- | --- |
-| `ports.<gpio>.<field>` | `ports.5.value` | только `.value` |
-| `device.<field>` | `device.analog` | нет |
-| `info.<field>` | `info.freeHeap` | нет |
-| `modbus.<field>` | `modbus.lastError` | нет |
-| `dallas.<rom>.<field>` | `dallas.28ff64e1e01603c8.temp` | нет |
-| `vars.<id>.value` | `vars.temp1.value` | нет |
+`source` — `input`, `output`, `inputMask`, `outputMask`, `adc`, `dac`, `port`, `var`; `index` — номер входа/выхода, индекс ADC/DAC или GPIO для `port`; `var` — id переменной для `source: var`. Запись разрешена для `output`, `port`, `dac`, `var`. Slave-карта статическая: UI показывает её только для чтения, менять нужно `map.yaml` и пересобирать проект.
 
-`<field>` порта — любое скалярное поле (`value`, `mode`, `count`, `pressStart` и т. д.); для Dallas — `temp`. Массивы, объекты и строки источником быть не могут. Неизвестный путь или отсутствующая Dallas дают качество `DISABLED`/`STALE` и значение `0`; профиль из-за этого не отклоняется.
+**Register map** показывает hardware-строки, system-регистры и статические slave-значения. Клик по строке открывает детали: тип, число регистров, hex-регистры текущего значения, готовый read-кадр с CRC и пример ответа. Кадр копируется одной hex-строкой.
 
-Значение можно задать и скриптом: `var('temp1', 23.5)` — переменная сразу доступна slave-строке.
-
-Пример: `ports.5.value` → переменная `pad5` → slave holding `100`; другой master читает `100`.
-
-UI разделён по ролям: в режиме **Slave** показываются Profile, Register map и Slave values; устройства и master-точки скрыты. В режиме **Master** показываются устройства, master-точки и Variables.
-
-На странице Modbus блок **Slave values** показывает занятость банка. Добавление и редактирование значения используют одно окно: источник — **данные устройства** или **скрипт**. В дереве доступны `ports`, `device`, `dallas`, `info`, `modbus`; «+» показывается только у скалярных полей. Тип, decimals и unit подставляются автоматически, ID, scale и offset находятся в **Advanced**, `Writable` показывается всегда.
-
-**Register map** строится динамически: после фиксированных строк показываются все настроенные slave-значения из draft-профиля с адресами и типами. Клик по строке открывает детали: тип, число регистров, hex-регистры текущего значения, готовый read-кадр с CRC и пример ответа. Кадр копируется одной hex-строкой; неприменённые значения видны в деталях с пометкой `not applied`.
+> Runtime master-профиль (устройства, точки, переменные) по-прежнему редактируется на странице Modbus; slave-карта из профиля больше не берётся.
 
 ### Master
 

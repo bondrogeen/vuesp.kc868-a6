@@ -25,9 +25,9 @@
     "dev": "vite",
     "prefirmware": "npm run config",
     "firmware": "cd ../ && sh scripts/script.sh build",
-    "scripts": "npm run increment && npm run recovery && npm run protocol && npm run data-schema && npm run default-scripts",
-    "config": "node ../scripts/generators/config.mjs",
-    "config:check": "node ../scripts/generators/config.mjs --check",
+    "scripts": "npm run config && npm run increment && npm run recovery && npm run protocol && npm run data-schema && npm run default-scripts",
+    "config": "node ../scripts/generators/config.mjs && node ../scripts/generators/modbus-map.mjs",
+    "config:check": "node ../scripts/generators/config.mjs --check && node ../scripts/generators/modbus-map.mjs --check",
     "config:preview": "node ../scripts/generators/config.mjs --preview",
     "manifest": "node ../scripts/generators/script-manifest.mjs",
     "manifest:check": "node ../scripts/generators/script-manifest.mjs --check",
@@ -52,7 +52,9 @@
     "default-scripts": "node ../scripts/generators/default-scripts.mjs",
     "default-scripts:check": "node ../scripts/generators/default-scripts.mjs --check",
     "data-schema": "node ../scripts/generators/data-schema.mjs",
-    "data-schema:check": "node ../scripts/generators/data-schema.mjs --check"
+    "data-schema:check": "node ../scripts/generators/data-schema.mjs --check",
+    "modbus-map": "node ../scripts/generators/modbus-map.mjs",
+    "modbus-map:check": "node ../scripts/generators/modbus-map.mjs --check"
   },
   "dependencies": {
     "@vueuse/core": "13.9.0",
@@ -60,7 +62,7 @@
     "tailwindcss": "4.1.13",
     "vue": "3.5.45",
     "vue-router": "4.5.1",
-    "vuesp-components": "6.2.3",
+    "vuesp-components": "6.2.5",
     "vuesp-struct": "^2.0.1"
   },
   "devDependencies": {

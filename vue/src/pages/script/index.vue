@@ -155,8 +155,8 @@ const metrics = computed<IRuntimeMetric[]>(() => {
   return [
     { key: 'scripts', label: $t('scriptStudio.savedCount'), value: `${scripts.value.length}/${maxScripts.value}` },
     { key: 'cacheSlots', label: $t('scriptStudio.cacheSlots'), value: String(manifest.value.cacheSlots ?? projectConfig.cacheSlots) },
-    { key: 'vm', label: $t('scriptStudio.vm'), value: `v${manifest.value.vm}` },
-    { key: 'pack', label: $t('scriptStudio.pack'), value: packName, isError: Boolean(value?.packError) },
+    { key: 'vm', label: 'VM', value: `v${manifest.value.vm}` },
+    { key: 'pack', label: 'Pack', value: packName, isError: Boolean(value?.packError) },
     {
       key: 'lastError',
       label: $t('scriptStudio.lastError'),
@@ -164,7 +164,7 @@ const metrics = computed<IRuntimeMetric[]>(() => {
       isError: Boolean(value?.error),
       title: errorText,
     },
-    { key: 'errorPc', label: $t('scriptStudio.errorPc'), value: String(value?.errorPc ?? 0) },
+    { key: 'errorPc', label: 'Error PC', value: String(value?.errorPc ?? 0) },
     { key: 'vmScripts', label: $t('scriptStudio.vmScripts'), value: String(loadedCount.value) },
   ];
 });

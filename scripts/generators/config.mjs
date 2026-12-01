@@ -620,8 +620,8 @@ if (menuAuto) {
   if (features.script) addMenu({ name: 'menu.script', icon: 'script', path: '/script/' });
   if (pages.settings) addMenu({ name: 'menu.settings', icon: 'settings', path: '/device/settings/' });
   if (pages.storage) addMenu({ name: 'menu.fs', icon: 'storage', path: '/device/storage/' });
-  if (pages.gpio) addMenu({ name: 'menu.gpio', icon: 'gpio', path: '/device/gpio/' });
-  if (features.serial) addMenu({ name: 'menu.serial', icon: 'plug', path: '/device/serial/' });
+  if (pages.gpio) addMenu({ name: 'GPIO', icon: 'gpio', path: '/device/gpio/' });
+  if (features.serial) addMenu({ name: 'SERIAL', icon: 'plug', path: '/device/serial/' });
 }
 for (const item of extraMenu) addMenu(item);
 

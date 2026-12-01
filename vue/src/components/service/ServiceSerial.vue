@@ -33,8 +33,8 @@ const baudItems: IListItem<number>[] = [1200, 2400, 4800, 9600, 19200, 38400, 57
 }));
 const parityItems: IListItem<number>[] = [
   { name: $t('serial.parityNone'), value: 0 },
-  { name: $t('serial.parityEven'), value: 1 },
-  { name: $t('serial.parityOdd'), value: 2 },
+  { name: 'Even', value: 1 },
+  { name: 'Odd', value: 2 },
 ];
 const stopItems: IListItem<number>[] = [
   { name: '1', value: 1 },
@@ -188,7 +188,7 @@ const consoleLabels: IConsoleLabels = { usb: 'SERIAL', noPort: 'SERIAL' };
             hide-message
             :model-value="selectName(stopItems, stopBits)"
             :items="stopItems"
-            :label="$t('serial.stopBits')"
+            label="Stop bits"
             :disabled="rs.status === 1"
             @change="onStop"
           />

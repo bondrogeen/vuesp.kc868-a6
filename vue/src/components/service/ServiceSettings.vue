@@ -22,7 +22,8 @@ import BlockDiagnostics from './BlockDiagnostics.vue';
 const { $t, getLocale, setLocale, list } = useLocale();
 const { features } = useProjectConfig();
 
-const listLocale = computed(() => list.map((i: string) => ({ name: $t(`locale.${i}`), value: i })));
+const LOCALE_NAMES: Record<string, string> = { ru: 'Русский', en: 'English' };
+const listLocale = computed(() => list.map((i: string) => ({ name: LOCALE_NAMES[i] ?? i, value: i })));
 const onLocale = ({ value }: IListItem<string>) => setLocale(value);
 
 const listMenu: IListItem<number>[] = [{ name: $t('save'), value: 1 }];
@@ -148,8 +149,8 @@ const onSubmit = handleSubmit((values) => {
 
 const listWiFi: IListItem<number>[] = [
   { name: $t('off'), value: 0 },
-  { name: $t('sta'), value: 1 },
-  { name: $t('ap'), value: 2 },
+  { name: 'STA', value: 1 },
+  { name: 'AP', value: 2 },
 ];
 
 const getValueListWiFi = (mode: number) => listWiFi.find((i) => i.value === mode)?.name ?? '';
@@ -232,12 +233,12 @@ const onUpdate = (name: string, files: FormData) => {
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-x-4">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-x-4">
           <div class="flex justify-between mb-4 md:col-span-2">
-            <h3 class="text-lg font-semibold text-gray-dark-30 dark:text-white/90">{{ $t('wifi') }}</h3>
+            <h3 class="text-lg font-semibold text-gray-dark-30 dark:text-white/90">Wi-Fi</h3>
           </div>
 
           <v-select :model-value="getValueListWiFi(settings.wifiMode)" :label="$t('mode')" :items="listWiFi" @change="onSureOffWifi" />
 
-          <v-text-field v-model="wifiSsid" v-bind="wifiSsidProps" :label="$t('ssid')" :disabled="isWifi" @on-icon="onScan">
+          <v-text-field v-model="wifiSsid" v-bind="wifiSsidProps" label="SSID" :disabled="isWifi" @on-icon="onScan">
             <template #icon>
               <VIcon name="search" class="size-4"></VIcon>
             </template>
@@ -263,40 +264,40 @@ const onUpdate = (name: string, files: FormData) => {
             <h3 class="text-lg font-semibold text-gray-dark-30 dark:text-white/90 mb-0">{{ $t('ipSett') }}</h3>
 
             <div>
-              <VCheckbox :model-value="Boolean(settings.wifiDhcp)" @update:model-value="settings.wifiDhcp = $event ? 1 : 0">{{ $t('dhcp') }}</VCheckbox>
+              <VCheckbox :model-value="Boolean(settings.wifiDhcp)" @update:model-value="settings.wifiDhcp = $event ? 1 : 0">DHCP</VCheckbox>
             </div>
           </div>
 
-          <v-text-field v-model="wifiIp" v-bind="wifiIpProps" :label="$t('ip')" :disabled="isWifiDHCP" />
+          <v-text-field v-model="wifiIp" v-bind="wifiIpProps" label="IP" :disabled="isWifiDHCP" />
 
           <v-text-field v-model="wifiSubnet" v-bind="wifiSubnetProps" :label="$t('subnet')" :disabled="isWifiDHCP" />
 
           <v-text-field v-model="wifiGateway" v-bind="wifiGatewayProps" :label="$t('gateway')" :disabled="isWifiDHCP" />
 
-          <v-text-field v-model="wifiDns" v-bind="wifiDnsProps" :label="$t('dns')" :disabled="isWifiDHCP" />
+          <v-text-field v-model="wifiDns" v-bind="wifiDnsProps" label="DNS" :disabled="isWifiDHCP" />
         </div>
       </div>
     </VCard>
 
-    <VCard v-if="features.ethernet" :title="$t('eth.title')" hover>
+    <VCard v-if="features.ethernet" title="Ethernet" hover>
       <template #header>
         <div class="col-span-full flex flex-wrap items-center gap-3">
-          <VCheckbox :model-value="Boolean(settings.ethEnabled)" @update:model-value="settings.ethEnabled = $event ? 1 : 0">{{ $t('eth.enabled') }}</VCheckbox>
-          <VCheckbox :model-value="Boolean(settings.ethDhcp)" :disabled="!settings.ethEnabled" @update:model-value="settings.ethDhcp = $event ? 1 : 0">{{ $t('dhcp') }}</VCheckbox>
+          <VCheckbox :model-value="Boolean(settings.ethEnabled)" @update:model-value="settings.ethEnabled = $event ? 1 : 0">Ethernet</VCheckbox>
+          <VCheckbox :model-value="Boolean(settings.ethDhcp)" :disabled="!settings.ethEnabled" @update:model-value="settings.ethDhcp = $event ? 1 : 0">DHCP</VCheckbox>
           <span class="text-xs font-semibold" :class="ethLink ? 'text-emerald-500' : 'text-amber-500'">
-            {{ ethLink ? $t('eth.linkUp') : $t('eth.linkDown') }}
+            {{ ethLink ? 'Link up' : 'Link down' }}
           </span>
         </div>
       </template>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-x-4">
-        <v-text-field v-model="ethIp" v-bind="ethIpProps" :label="$t('ip')" :disabled="isEthDhcp || !settings.ethEnabled" />
+        <v-text-field v-model="ethIp" v-bind="ethIpProps" label="IP" :disabled="isEthDhcp || !settings.ethEnabled" />
 
         <v-text-field v-model="ethSubnet" v-bind="ethSubnetProps" :label="$t('subnet')" :disabled="isEthDhcp || !settings.ethEnabled" />
 
         <v-text-field v-model="ethGateway" v-bind="ethGatewayProps" :label="$t('gateway')" :disabled="isEthDhcp || !settings.ethEnabled" />
 
-        <v-text-field v-model="ethDns" v-bind="ethDnsProps" :label="$t('dns')" :disabled="isEthDhcp || !settings.ethEnabled" />
+        <v-text-field v-model="ethDns" v-bind="ethDnsProps" label="DNS" :disabled="isEthDhcp || !settings.ethEnabled" />
       </div>
 
       <div class="mt-4 grid grid-cols-2 gap-3 border-t border-gray-light-10 pt-3 text-sm dark:border-white/10">
@@ -353,10 +354,10 @@ const onUpdate = (name: string, files: FormData) => {
       <BlockService :locale="getLocale()" :locales="listLocale" @locale="onLocale" @reset="onSureReset" @reboot="onSureReboot" />
     </VCard>
 
-    <VCard v-if="features.discovery" :title="`${$t('discovery')} (UDP)`" hover>
+    <VCard v-if="features.discovery" :title="`Discovery (UDP)`" hover>
       <template #header>
         <div class="col-span-full">
-          <VCheckbox :model-value="Boolean(settings.discovery)" @update:model-value="settings.discovery = $event ? 1 : 0">{{ $t('discovery') }}</VCheckbox>
+          <VCheckbox :model-value="Boolean(settings.discovery)" @update:model-value="settings.discovery = $event ? 1 : 0">Discovery</VCheckbox>
         </div>
       </template>
 

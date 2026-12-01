@@ -12,7 +12,7 @@ export const GPIO_MODES: IGpioMode[] = [
   { name: 'INPUT_PULLUP', value: PORT.INPUT_PULLUP, descriptionKey: 'gpio.mode.inputPullup' },
   { name: 'OUTPUT', value: PORT.OUTPUT, descriptionKey: 'gpio.mode.output' },
   { name: 'OUTPUT_OPEN_DRAIN', value: PORT.OUTPUT_OPEN_DRAIN, descriptionKey: 'gpio.mode.outputOpenDrain' },
-  { name: 'PWM', value: PORT.PWM, descriptionKey: 'gpio.mode.pwm' },
+  { name: 'PWM', value: PORT.PWM, descriptionKey: 'PWM 0–255' },
   { name: 'ONEWIRE', value: PORT.ONEWIRE, descriptionKey: 'gpio.mode.onewire' },
   { name: 'ADC', value: PORT.ADC, descriptionKey: 'gpio.mode.adc' },
   { name: 'DAC', value: PORT.DAC, descriptionKey: 'gpio.mode.dac' },

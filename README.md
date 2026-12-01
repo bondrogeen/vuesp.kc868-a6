@@ -2,7 +2,7 @@
 
 KC868-A6: 6 входов и 6 выходов.
 
-Проект собран на базе [Vuesp](https://github.com/bondrogeen/vuesp) (шаблон **6.4.0**, `e6d0df1f`): прошивка **6.1.0** PlatformIO + web UI **6.2.0** на Vue 3 и `vuesp-components@6.2.3`.
+Проект собран на базе [Vuesp](https://github.com/bondrogeen/vuesp) (шаблон **6.5.1**): прошивка **6.1.0** PlatformIO + web UI **6.2.0** на Vue 3 и `vuesp-components@6.2.5`.
 
 ## Документация
 
@@ -13,7 +13,7 @@ KC868-A6: 6 входов и 6 выходов.
 - 6 входов и 6 реле через PCF8574 по I2C (`0x22`, `0x24`).
 - RTC DS3231 (`0x68`), 4 ADC и 2 DAC, RS485 (MAX13487EESA), RS232 (SP3232EEN) с веб-терминалом, SPI-интерфейс LoRa SX1278/nRF24L01.
 - Функции ScriptRunner `input(pin)`, `output(pin, value)`, `var()` и `modbus()`, примеры в студии скриптов.
-- Modbus RTU slave/master на RS485 (MAX13487EESA, TX27/RX14, без DE).
+- Modbus RTU slave/master на RS485 (MAX13487EESA, TX27/RX14, без DE); карта — `config/modbus/map.yaml`, платовые hooks — `src/device/modbusBoard.cpp`.
 - Настройки устройства и портов — в `ConfigStore` (`/tmp/config.bin`), протокол — `src/const/protocol.h`.
 - Дефолтные скрипты — `scripts/defaults/*.js`; пакет собирается `npm run default-scripts` и встраивается в прошивку.
 - Диагностика загрузки и loop-метрик, текущий шаблон web UI.

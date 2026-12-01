@@ -30,17 +30,17 @@ export const VUESP_MENU = [
     "path": "/device/storage/"
   },
   {
-    "name": "menu.gpio",
+    "name": "GPIO",
     "icon": "gpio",
     "path": "/device/gpio/"
   },
   {
-    "name": "menu.modbus",
+    "name": "Modbus",
     "icon": "plug",
     "path": "/device/modbus/"
   },
   {
-    "name": "menu.serial",
+    "name": "SERIAL",
     "icon": "plug",
     "path": "/device/serial/"
   }

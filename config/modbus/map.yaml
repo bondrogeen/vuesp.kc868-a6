@@ -1,0 +1,37 @@
+# KC868-A6: 6 inputs, 6 relays (PCF8574), 4 ADC, 2 DAC, DS3231 RTC.
+# Generated: src/generated/modbusMap.h and vue/src/generated/modbusMap.json.
+version: 1
+
+hardware:
+  role: slave
+  rx: 14
+  tx: 27
+  de: -1
+  coils:
+    count: 6
+    source: output
+    invert: true
+    label: modbus.kcRelays
+  discretes:
+    count: 6
+    source: input
+    invert: true
+    label: modbus.kcInputs
+  adc:
+    - { gpio: 36, register: 2 }
+    - { gpio: 39, register: 3 }
+    - { gpio: 34, register: 4 }
+    - { gpio: 35, register: 5 }
+  dac:
+    - { gpio: 26, register: 6 }
+    - { gpio: 25, register: 7 }
+  system:
+    - { register: 0, source: inputMask, label: modbus.kcInputMask }
+    - { register: 1, source: outputMask, label: modbus.kcOutputMask }
+    - { register: 2, count: 4, source: adc, index: 0, label: ADC1–4 }
+    - { register: 6, count: 2, source: dac, index: 0, access: rw, label: DAC1–2 }
+    - { register: 21, source: inputRaw, label: modbus.kcRawInput }
+    - { register: 22, source: outputRaw, label: modbus.kcRawOutput }
+
+# Static slave bank. Empty by default; add points here to expose them on 100-131.
+slave: []

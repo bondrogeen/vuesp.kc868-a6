@@ -1,0 +1,10 @@
+#ifndef VUESP_GENERATED_MODBUS_MAP_CONFIG_H
+#define VUESP_GENERATED_MODBUS_MAP_CONFIG_H
+
+// AUTO-GENERATED from config/modbus/map.yaml — do not edit by hand.
+#define MODBUS_MAP_DEFAULT_ROLE 1
+#define MODBUS_MAP_DEFAULT_RX 14
+#define MODBUS_MAP_DEFAULT_TX 27
+#define MODBUS_MAP_DEFAULT_DE -1
+
+#endif

@@ -46,18 +46,18 @@ const count = (value: number) => value.toLocaleString();
 const metrics = computed(() => {
   const data = info.value;
   return [
-    { label: $t('diag.heap'), value: kb(data.freeHeap) },
-    { label: $t('diag.heapMin'), value: kb(data.minFreeHeap) },
+    { label: 'Free heap', value: kb(data.freeHeap) },
+    { label: 'Min heap', value: kb(data.minFreeHeap) },
     { label: $t('diag.maxBlock'), value: kb(data.maxBlock) },
-    { label: $t('diag.stack'), value: kb(data.stackFree) },
+    { label: 'Stack free', value: kb(data.stackFree) },
     { label: $t('diag.loop'), value: us(data.loopLastUs) },
     { label: $t('diag.loopP95'), value: us(data.loopP95Us) },
     { label: $t('diag.loopMax'), value: us(data.loopMaxUs) },
     { label: $t('diag.loopCount'), value: count(data.loopCount) },
     { label: $t('diag.clients'), value: count(data.clients) },
     { label: $t('diag.scripts'), value: count(data.scripts) },
-    { label: $t('diag.peers'), value: count(data.peers) },
-    { label: $t('diag.wifi'), value: data.wifi ? $t('homePage.online') : $t('homePage.offline') },
+    { label: 'Peers', value: count(data.peers) },
+    { label: 'Wi-Fi', value: data.wifi ? $t('homePage.online') : $t('homePage.offline') },
     { label: $t('diag.fragmentation'), value: `${data.fragmentation}%` },
   ];
 });
