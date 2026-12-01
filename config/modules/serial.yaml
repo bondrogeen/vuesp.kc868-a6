@@ -2,21 +2,30 @@ id: serial
 version: 1
 
 label:
-  ru: SERIAL example
-  en: SERIAL example
+  ru: Serial console
+  en: Serial console
 description:
-  ru: Пример страницы последовательной консоли.
-  en: Example serial console page.
+  ru: Последовательная консоль UART2 с настройками и обменом по WebSocket.
+  en: UART2 serial console with settings and WebSocket transport.
 
-category: example
-default: true
+category: integration
+default: false
 removable: true
 
+requires:
+  board:
+    - esp32
+    - pico32
+
 firmware:
-  files: []
+  files:
+    - src/serial
+  srcFilter:
+    exclude:
+      - serial/*
 
 web:
-  pages:
+  servicePages:
     - serial
   locales:
     - serial

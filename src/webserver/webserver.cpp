@@ -12,7 +12,9 @@
 #include "../modbus/modbus_raw.h"
 #endif
 
+#if VUESP_SERIAL
 #include "../serial/serial.h"
+#endif
 
 #if VUESP_SCRIPT
 using namespace vuesp::bytecode;
@@ -102,7 +104,9 @@ static void handleWsMessage(const uint8_t* data, size_t len, uint32_t clientId) 
   onWsEventModbus(&info, (uint8_t*)data, len, clientId, task);
   onWsEventModbusProfile(&info, (uint8_t*)data, len, clientId, task);
   onWsEventModbusRaw(&info, (uint8_t*)data, len, clientId, task);
+#if VUESP_SERIAL
   onWsEventSerial(&info, (uint8_t*)data, len, clientId, task);
+#endif
 }
 
 static void handleWsFragment(const AwsFrameInfo* info, const uint8_t* data, size_t len, uint32_t clientId) {
@@ -183,7 +187,9 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
       if (task > KEY_END) return;
       onWsEventTasks(arg, data, len, clientID, task);
       onWsEventDevice(arg, data, len, clientID, task);
+#if VUESP_SERIAL
       onWsEventSerial(arg, data, len, clientID, task);
+#endif
     }
 #endif
   }

@@ -95,6 +95,8 @@ BytecodeService bytecodeService;
 void BytecodeService::begin() {
   LittleFS.remove("/tmp/upload.vbc");
   LittleFS.remove("/tmp/download.vbc");
+  // V4/V5 text scripts are not compatible with the bytecode pack.
+  if (LittleFS.exists("/www/scripts.txt")) LittleFS.remove("/www/scripts.txt");
   memset(_slots, 0, sizeof(_slots));
   memset(_refs, 0, sizeof(_refs));
   memset(&_packView, 0, sizeof(_packView));

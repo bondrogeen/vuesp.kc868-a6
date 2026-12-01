@@ -27,7 +27,8 @@
     "files": [
       "src/discovery",
       "src/modbus",
-      "src/runner"
+      "src/runner",
+      "src/serial"
     ],
     "srcFilter": "+<*> -<tests/*>"
   },
@@ -83,7 +84,8 @@
       "settings",
       "storage",
       "gpio",
-      "modbus"
+      "modbus",
+      "serial"
     ],
     "dashboardCards": [
       "button",

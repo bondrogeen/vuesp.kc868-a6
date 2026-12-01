@@ -1,6 +1,7 @@
 #ifndef SERIAL_H
 #define SERIAL_H
 
+#include "../const/features.h"
 #include "../const/protocol.h"
 
 void setupSerial();

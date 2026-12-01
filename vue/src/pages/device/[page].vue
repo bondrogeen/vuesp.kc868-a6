@@ -7,7 +7,6 @@ import { useAppStore } from '@/stores/AppStore';
 
 import { getPageTitle } from 'vuesp-components/helpers';
 import { SERVICE_PAGES } from '@/generated/servicePages';
-import ServiceSerial from '@/components/service/ServiceSerial.vue';
 
 const appStore = useAppStore();
 const { menu } = storeToRefs(appStore);
@@ -42,7 +41,6 @@ onMounted(() => {
 
     <template v-if="show">
       <component :is="servicePage" v-if="servicePage" />
-      <ServiceSerial v-else-if="page === 'serial'" />
 
       <p v-else class="text-sm text-gray-dark-25 dark:text-gray-main">{{ $t('message.pageNotFound') }}</p>
     </template>

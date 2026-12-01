@@ -1,7 +1,8 @@
 #include "./serial.h"
 
+#include <string.h>
+
 #include "../config/ConfigStore.h"
-#include "../device/device.h"
 #include "../setup/serialSetup.h"
 #include "../tasks/tasks.h"
 #include "../webserver/webserver.h"

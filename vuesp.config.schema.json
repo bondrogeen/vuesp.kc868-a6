@@ -136,13 +136,18 @@
         },
         "serial": {
           "type": "boolean",
-          "default": true,
-          "title": "SERIAL example",
-          "description": "Пример страницы последовательной консоли.",
+          "default": false,
+          "title": "Serial console",
+          "description": "Последовательная консоль UART2 с настройками и обменом по WebSocket.",
           "x-vuesp": {
-            "category": "example",
+            "category": "integration",
             "removable": true,
-            "requires": {},
+            "requires": {
+              "board": [
+                "esp32",
+                "pico32"
+              ]
+            },
             "conflicts": {}
           }
         }
@@ -197,6 +202,23 @@
                 "gpio17_out"
               ],
               "default": "gpio17_out"
+            }
+          },
+          "additionalProperties": true
+        },
+        "serial": {
+          "type": "object",
+          "title": "Serial console UART",
+          "properties": {
+            "rx": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48
+            },
+            "tx": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48
             }
           },
           "additionalProperties": true

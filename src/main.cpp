@@ -17,7 +17,9 @@
 #if VUESP_MODBUS
 #include "./modbus/modbus.h"
 #endif
+#if VUESP_SERIAL
 #include "./serial/serial.h"
+#endif
 #include "./setup/serialSetup.h"
 #include "./tasks/tasks.h"
 #include "./webserver/webserver.h"
@@ -69,7 +71,9 @@ void setupDelay() {
 #if VUESP_MODBUS
   setupModbus();
 #endif
+#if VUESP_SERIAL
   setupSerial();
+#endif
   setupServer();
 #if VUESP_DISCOVERY
   setupDiscovery();
@@ -105,7 +109,9 @@ void loop() {
 #if VUESP_MODBUS
     loopModbus(now);
 #endif
+#if VUESP_SERIAL
     loopSerial(now);
+#endif
     loopWiFi(now);
 #if VUESP_SCRIPT
     bytecodeService.loop(now);

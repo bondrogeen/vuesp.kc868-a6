@@ -56,6 +56,7 @@ const SERVICE_PAGE_COMPONENTS = {
   storage: { name: 'ServiceStorage', from: '@/components/service/ServiceStorage.vue' },
   gpio: { name: 'ServiceGPIO', from: '@/components/service/ServiceGPIO.vue' },
   modbus: { name: 'ServiceModbus', from: '@/components/service/ServiceModbus.vue', requires: 'modbus' },
+  serial: { name: 'ServiceSerial', from: '@/components/service/ServiceSerial.vue', requires: 'serial' },
 };
 
 const DASHBOARD_COMPONENTS = {
@@ -413,6 +414,16 @@ if (features.ethernet) {
   };
 }
 
+const rawSerialHw = config.hardware?.serial ?? {};
+let hardwareSerial = null;
+if (features.serial) {
+  const rx = integer(rawSerialHw.rx, null, 'hardware.serial.rx', 0, 48);
+  const tx = integer(rawSerialHw.tx, null, 'hardware.serial.tx', 0, 48);
+  if (rx === null) fail('hardware.serial.rx is required when features.serial is enabled');
+  if (tx === null) fail('hardware.serial.tx is required when features.serial is enabled');
+  hardwareSerial = { rx: rx ?? 0, tx: tx ?? 0 };
+}
+
 const rawPins = Array.isArray(config.hardware?.pins) ? config.hardware.pins : [];
 const pins = rawPins.map((pin, index) => {
   const label = `hardware.pins[${index}]`;
@@ -583,6 +594,11 @@ const extraMenu = menuExtra.map((item, index) => {
   }
   const path = requiredString(item.path, `${label}.path`);
   if (!path.startsWith('/')) fail(`${label}.path: expected path starting with /`);
+  const feature = optionalString(item.feature, '', `${label}.feature`);
+  if (feature && !MODULES[feature]) {
+    fail(`${label}.feature: unknown feature "${feature}"`);
+  }
+  if (feature && !features[feature]) return null;
   return {
     name: requiredString(item.name, `${label}.name`),
     icon: optionalString(item.icon, 'home', `${label}.icon`),
@@ -605,7 +621,7 @@ if (menuAuto) {
   if (pages.settings) addMenu({ name: 'menu.settings', icon: 'settings', path: '/device/settings/' });
   if (pages.storage) addMenu({ name: 'menu.fs', icon: 'storage', path: '/device/storage/' });
   if (pages.gpio) addMenu({ name: 'menu.gpio', icon: 'gpio', path: '/device/gpio/' });
-  if (features.serial) addMenu({ name: 'menu.serial', icon: 'plug', path: '/serial/' });
+  if (features.serial) addMenu({ name: 'menu.serial', icon: 'plug', path: '/device/serial/' });
 }
 for (const item of extraMenu) addMenu(item);
 
@@ -617,7 +633,7 @@ const web = {
 };
 
 const enabledServicePages = Object.entries(SERVICE_PAGE_COMPONENTS).filter(([id, meta]) => {
-  if (meta.requires === 'modbus') return features.modbus;
+  if (meta.requires) return features[meta.requires];
   return pages[id] !== false;
 });
 
@@ -731,6 +747,13 @@ ${hardwareEthernet ? `// Ethernet PHY (hardware.ethernet).
 #endif
 #ifndef ETH_CLK_MODE
 #define ETH_CLK_MODE ${hardwareEthernet.clock}
+#endif
+` : ''}${hardwareSerial ? `// Serial console UART (hardware.serial).
+#ifndef SERIAL_RX_PIN
+#define SERIAL_RX_PIN ${hardwareSerial.rx}
+#endif
+#ifndef SERIAL_TX_PIN
+#define SERIAL_TX_PIN ${hardwareSerial.tx}
 #endif
 ` : ''}#ifndef DEF_AUTH_MODE
 #define DEF_AUTH_MODE ${network.auth.enabled ? 1 : 0}
@@ -1034,7 +1057,6 @@ const renderDashboardCards = () => {
 
 const disabledPages = [];
 if (!features.script) disabledPages.push('src/pages/script/**');
-if (!features.serial) disabledPages.push('src/pages/serial/**');
 if (!features.dashboard) disabledPages.push('src/pages/dashboard/**');
 const renderPagesJson = () => `${JSON.stringify({ disabled: disabledPages }, null, 2)}\n`;
 
@@ -1182,6 +1204,15 @@ const renderSchema = () => {
               mdio: { type: 'integer', minimum: 0, maximum: 48 },
               power: { type: 'integer', minimum: -1, maximum: 48, default: -1 },
               clock: { enum: Object.keys(ETHERNET_CLOCK_MODES), default: 'gpio17_out' },
+            },
+            additionalProperties: true,
+          },
+          serial: {
+            type: 'object',
+            title: 'Serial console UART',
+            properties: {
+              rx: { type: 'integer', minimum: 0, maximum: 48 },
+              tx: { type: 'integer', minimum: 0, maximum: 48 },
             },
             additionalProperties: true,
           },

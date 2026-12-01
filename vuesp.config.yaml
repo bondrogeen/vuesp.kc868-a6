@@ -33,6 +33,9 @@ hardware:
   pins: []
   # Maximum number of independent OneWire buses (one per ONEWIRE GPIO).
   oneWireBuses: 2
+  serial:
+    rx: 16
+    tx: 17
 
 network:
   wifi:
@@ -213,6 +216,7 @@ web:
       - name: menu.serial
         icon: plug
         path: /device/serial/
+        feature: serial
   pages:
     gpio: true
     settings: true

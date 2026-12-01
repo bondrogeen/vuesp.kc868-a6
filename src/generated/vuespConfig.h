@@ -76,6 +76,13 @@
 #ifndef DEF_ETH_DNS
 #define DEF_ETH_DNS {8, 8, 8, 8}
 #endif
+// Serial console UART (hardware.serial).
+#ifndef SERIAL_RX_PIN
+#define SERIAL_RX_PIN 16
+#endif
+#ifndef SERIAL_TX_PIN
+#define SERIAL_TX_PIN 17
+#endif
 #ifndef DEF_AUTH_MODE
 #define DEF_AUTH_MODE 1
 #endif
