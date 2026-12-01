@@ -87,6 +87,23 @@
             "conflicts": {}
           }
         },
+        "ethernet": {
+          "type": "boolean",
+          "default": false,
+          "title": "Ethernet",
+          "description": "Проводная сеть через LAN8720 и настройки PHY.",
+          "x-vuesp": {
+            "category": "network",
+            "removable": true,
+            "requires": {
+              "board": [
+                "esp32",
+                "pico32"
+              ]
+            },
+            "conflicts": {}
+          }
+        },
         "modbus": {
           "type": "boolean",
           "default": false,
@@ -141,6 +158,48 @@
           "minimum": 1,
           "maximum": 8,
           "default": 2
+        },
+        "ethernet": {
+          "type": "object",
+          "title": "Ethernet PHY",
+          "properties": {
+            "phy": {
+              "enum": [
+                "LAN8720"
+              ],
+              "default": "LAN8720"
+            },
+            "addr": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 31,
+              "default": 0
+            },
+            "mdc": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48
+            },
+            "mdio": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48
+            },
+            "power": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 48,
+              "default": -1
+            },
+            "clock": {
+              "enum": [
+                "gpio0_in",
+                "gpio17_out"
+              ],
+              "default": "gpio17_out"
+            }
+          },
+          "additionalProperties": true
         },
         "pins": {
           "type": "array",
@@ -278,6 +337,37 @@
               "minimum": 1,
               "maximum": 65535,
               "default": 12345
+            }
+          },
+          "additionalProperties": true
+        },
+        "ethernet": {
+          "type": "object",
+          "title": "Ethernet",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "dhcp": {
+              "type": "boolean",
+              "default": true
+            },
+            "ip": {
+              "type": "string",
+              "default": "192.168.1.13"
+            },
+            "subnet": {
+              "type": "string",
+              "default": "255.255.255.0"
+            },
+            "gateway": {
+              "type": "string",
+              "default": "192.168.1.1"
+            },
+            "dns": {
+              "type": "string",
+              "default": "8.8.8.8"
             }
           },
           "additionalProperties": true

@@ -19,6 +19,8 @@ features:
   serial: true
   discovery: true
   dashboard: true
+  # A6 has no wired PHY; keep the module off.
+  ethernet: false
 
 hardware:
   # Pin overrides are applied before saved ConfigStore ports; saved settings win.

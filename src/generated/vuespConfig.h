@@ -27,6 +27,9 @@
 #ifndef VUESP_DASHBOARD
 #define VUESP_DASHBOARD 1
 #endif
+#ifndef VUESP_ETHERNET
+#define VUESP_ETHERNET 0
+#endif
 
 // Logging and network defaults.
 #ifndef VUESP_LOG_LEVEL
@@ -52,6 +55,26 @@
 #endif
 #ifndef DEF_WIFI_PASS
 #define DEF_WIFI_PASS ""
+#endif
+// Ethernet defaults stay in Settings even when the ethernet module is off:
+// the binary layout must match between firmware and web builds.
+#ifndef DEF_ETH_ENABLED
+#define DEF_ETH_ENABLED 0
+#endif
+#ifndef DEF_ETH_DHCP
+#define DEF_ETH_DHCP 1
+#endif
+#ifndef DEF_ETH_IP
+#define DEF_ETH_IP {192, 168, 1, 13}
+#endif
+#ifndef DEF_ETH_SUBNET
+#define DEF_ETH_SUBNET {255, 255, 255, 0}
+#endif
+#ifndef DEF_ETH_GETEWAY
+#define DEF_ETH_GETEWAY {192, 168, 1, 1}
+#endif
+#ifndef DEF_ETH_DNS
+#define DEF_ETH_DNS {8, 8, 8, 8}
 #endif
 #ifndef DEF_AUTH_MODE
 #define DEF_AUTH_MODE 1

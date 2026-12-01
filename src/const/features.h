@@ -19,4 +19,8 @@
 #error "VUESP_MODBUS needs about 21 KB of RAM and breaks the ESP8266 web UI (OOM). Use an ESP32 board or set -D VUESP_MODBUS_ALLOW_ESP8266=1 explicitly."
 #endif
 
+#if VUESP_ETHERNET && (!defined(ESP32) || defined(ARDUINO_ESP32C3_DEV))
+#error "VUESP_ETHERNET needs an ESP32 board with an RMII PHY (not ESP32-C3 or ESP8266)."
+#endif
+
 #endif

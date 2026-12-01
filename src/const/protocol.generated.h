@@ -5,7 +5,7 @@
 
 static_assert(sizeof(Init) == 1, "Init: размер не совпадает с protocol.h");
 static_assert(offsetof(Init, key) == 0, "Init.key: смещение не совпадает");
-static_assert(sizeof(Settings) == 116, "Settings: размер не совпадает с protocol.h");
+static_assert(sizeof(Settings) == 134, "Settings: размер не совпадает с protocol.h");
 static_assert(offsetof(Settings, key) == 0, "Settings.key: смещение не совпадает");
 static_assert(offsetof(Settings, wifiDhcp) == 1, "Settings.wifiDhcp: смещение не совпадает");
 static_assert(offsetof(Settings, wifiMode) == 2, "Settings.wifiMode: смещение не совпадает");
@@ -23,7 +23,13 @@ static_assert(offsetof(Settings, wifiSsid) == 28, "Settings.wifiSsid: смеще
 static_assert(offsetof(Settings, wifiPass) == 60, "Settings.wifiPass: смещение не совпадает");
 static_assert(offsetof(Settings, authLogin) == 92, "Settings.authLogin: смещение не совпадает");
 static_assert(offsetof(Settings, authPass) == 104, "Settings.authPass: смещение не совпадает");
-static_assert(sizeof(Info) == 91, "Info: размер не совпадает с protocol.h");
+static_assert(offsetof(Settings, ethEnabled) == 116, "Settings.ethEnabled: смещение не совпадает");
+static_assert(offsetof(Settings, ethDhcp) == 117, "Settings.ethDhcp: смещение не совпадает");
+static_assert(offsetof(Settings, ethIp) == 118, "Settings.ethIp: смещение не совпадает");
+static_assert(offsetof(Settings, ethSubnet) == 122, "Settings.ethSubnet: смещение не совпадает");
+static_assert(offsetof(Settings, ethGateway) == 126, "Settings.ethGateway: смещение не совпадает");
+static_assert(offsetof(Settings, ethDns) == 130, "Settings.ethDns: смещение не совпадает");
+static_assert(sizeof(Info) == 97, "Info: размер не совпадает с protocol.h");
 static_assert(offsetof(Info, key) == 0, "Info.key: смещение не совпадает");
 static_assert(offsetof(Info, firmware) == 1, "Info.firmware: смещение не совпадает");
 static_assert(offsetof(Info, totalBytes) == 4, "Info.totalBytes: смещение не совпадает");
@@ -47,6 +53,9 @@ static_assert(offsetof(Info, scripts) == 87, "Info.scripts: смещение н�
 static_assert(offsetof(Info, peers) == 88, "Info.peers: смещение не совпадает");
 static_assert(offsetof(Info, wifi) == 89, "Info.wifi: смещение не совпадает");
 static_assert(offsetof(Info, diagnostics) == 90, "Info.diagnostics: смещение не совпадает");
+static_assert(offsetof(Info, ethernet) == 91, "Info.ethernet: смещение не совпадает");
+static_assert(offsetof(Info, ethSpeed) == 92, "Info.ethSpeed: смещение не совпадает");
+static_assert(offsetof(Info, ethIp) == 93, "Info.ethIp: смещение не совпадает");
 static_assert(sizeof(Ping) == 1, "Ping: размер не совпадает с protocol.h");
 static_assert(offsetof(Ping, key) == 0, "Ping.key: смещение не совпадает");
 static_assert(sizeof(Scan) == 44, "Scan: размер не совпадает с protocol.h");

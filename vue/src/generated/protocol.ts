@@ -46,6 +46,12 @@ export const STRUCTS = {
     { name: 'wifiPass', type: 'char', dimensions: [32] },
     { name: 'authLogin', type: 'char', dimensions: [12] },
     { name: 'authPass', type: 'char', dimensions: [12] },
+    { name: 'ethEnabled', type: 'uint8_t' },
+    { name: 'ethDhcp', type: 'uint8_t' },
+    { name: 'ethIp', type: 'uint8_t', dimensions: [4] },
+    { name: 'ethSubnet', type: 'uint8_t', dimensions: [4] },
+    { name: 'ethGateway', type: 'uint8_t', dimensions: [4] },
+    { name: 'ethDns', type: 'uint8_t', dimensions: [4] },
   ],
   Info: [
     { name: 'key', type: 'uint8_t' },
@@ -71,6 +77,9 @@ export const STRUCTS = {
     { name: 'peers', type: 'uint8_t' },
     { name: 'wifi', type: 'uint8_t' },
     { name: 'diagnostics', type: 'uint8_t' },
+    { name: 'ethernet', type: 'uint8_t' },
+    { name: 'ethSpeed', type: 'uint8_t' },
+    { name: 'ethIp', type: 'uint8_t', dimensions: [4] },
   ],
   Ping: [
     { name: 'key', type: 'uint8_t' },
@@ -325,6 +334,12 @@ export interface ISettings {
   wifiPass: string;
   authLogin: string;
   authPass: string;
+  ethEnabled: number;
+  ethDhcp: number;
+  ethIp: number[];
+  ethSubnet: number[];
+  ethGateway: number[];
+  ethDns: number[];
 }
 
 export interface IInfo {
@@ -351,6 +366,9 @@ export interface IInfo {
   peers: number;
   wifi: number;
   diagnostics: number;
+  ethernet: number;
+  ethSpeed: number;
+  ethIp: number[];
 }
 
 export interface IPing {

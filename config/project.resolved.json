@@ -11,6 +11,7 @@
   "features": {
     "dashboard": true,
     "discovery": true,
+    "ethernet": false,
     "modbus": true,
     "script": true,
     "serial": true
@@ -98,7 +99,9 @@
       "en"
     ],
     "disabledPages": [],
-    "droppedLocaleSections": []
+    "droppedLocaleSections": [
+      "eth"
+    ]
   },
   "warnings": []
 }

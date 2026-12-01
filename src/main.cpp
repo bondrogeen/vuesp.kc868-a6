@@ -63,6 +63,7 @@ void setupDelay() {
   getInfo(&infoFS);
   loadConfig(settings, id);
   initWiFi();
+  initEthernet();
   setupGPIO();
   setupDevice();
 #if VUESP_MODBUS

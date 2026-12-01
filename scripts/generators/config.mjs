@@ -85,6 +85,16 @@ const PIN_INTERRUPTS = {
   falling: 'GPIO_INTERRUPT_FALLING',
   change: 'GPIO_INTERRUPT_CHANGE',
 };
+
+const ETHERNET_PHY_TYPES = {
+  LAN8720: 'ETH_PHY_LAN8720',
+};
+
+const ETHERNET_CLOCK_MODES = {
+  gpio0_in: 'ETH_CLOCK_GPIO0_IN',
+  gpio17_out: 'ETH_CLOCK_GPIO17_OUT',
+};
+
 const EVENT_REQUIRES = ['modbus'];
 const FUNCTION_REQUIRES = ['modbus'];
 
@@ -340,6 +350,7 @@ for (const id of FEATURES) {
 
 const rawNetwork = config.network ?? {};
 const rawWifi = rawNetwork.wifi ?? {};
+const rawEthernet = rawNetwork.ethernet ?? {};
 const rawAuth = rawNetwork.auth ?? {};
 const rawDiscovery = rawNetwork.discovery ?? {};
 const network = {
@@ -351,6 +362,14 @@ const network = {
     dns: parseIpv4(rawWifi.dns ?? '8.8.8.8', 'network.wifi.dns'),
     ssid: optionalString(rawWifi.ssid, '', 'network.wifi.ssid'),
     password: optionalString(rawWifi.password, '', 'network.wifi.password'),
+  },
+  ethernet: {
+    enabled: features.ethernet && boolean(rawEthernet.enabled, true, 'network.ethernet.enabled'),
+    dhcp: boolean(rawEthernet.dhcp, true, 'network.ethernet.dhcp'),
+    ip: parseIpv4(rawEthernet.ip ?? '192.168.1.13', 'network.ethernet.ip'),
+    subnet: parseIpv4(rawEthernet.subnet ?? '255.255.255.0', 'network.ethernet.subnet'),
+    gateway: parseIpv4(rawEthernet.gateway ?? '192.168.1.1', 'network.ethernet.gateway'),
+    dns: parseIpv4(rawEthernet.dns ?? '8.8.8.8', 'network.ethernet.dns'),
   },
   auth: {
     enabled: boolean(rawAuth.enabled, true, 'network.auth.enabled'),
@@ -369,6 +388,31 @@ const logging = {
 };
 
 const oneWireBuses = integer(config.hardware?.oneWireBuses, 2, 'hardware.oneWireBuses', 1, 8);
+const rawEthernetHw = config.hardware?.ethernet ?? {};
+let hardwareEthernet = null;
+if (features.ethernet) {
+  const phyName = optionalString(rawEthernetHw.phy, 'LAN8720', 'hardware.ethernet.phy');
+  if (!ETHERNET_PHY_TYPES[phyName]) {
+    fail(`hardware.ethernet.phy: expected one of ${Object.keys(ETHERNET_PHY_TYPES).join(', ')}`);
+  }
+  const clockName = optionalString(rawEthernetHw.clock, 'gpio17_out', 'hardware.ethernet.clock');
+  if (!ETHERNET_CLOCK_MODES[clockName]) {
+    fail(`hardware.ethernet.clock: expected one of ${Object.keys(ETHERNET_CLOCK_MODES).join(', ')}`);
+  }
+  const mdc = integer(rawEthernetHw.mdc, null, 'hardware.ethernet.mdc', 0, 48);
+  const mdio = integer(rawEthernetHw.mdio, null, 'hardware.ethernet.mdio', 0, 48);
+  if (mdc === null) fail('hardware.ethernet.mdc is required when features.ethernet is enabled');
+  if (mdio === null) fail('hardware.ethernet.mdio is required when features.ethernet is enabled');
+  hardwareEthernet = {
+    type: ETHERNET_PHY_TYPES[phyName] ?? ETHERNET_PHY_TYPES.LAN8720,
+    clock: ETHERNET_CLOCK_MODES[clockName] ?? ETHERNET_CLOCK_MODES.gpio17_out,
+    addr: integer(rawEthernetHw.addr, 0, 'hardware.ethernet.addr', 0, 31),
+    mdc: mdc ?? 0,
+    mdio: mdio ?? 0,
+    power: integer(rawEthernetHw.power, -1, 'hardware.ethernet.power', -1, 48),
+  };
+}
+
 const rawPins = Array.isArray(config.hardware?.pins) ? config.hardware.pins : [];
 const pins = rawPins.map((pin, index) => {
   const label = `hardware.pins[${index}]`;
@@ -620,6 +664,9 @@ const renderConfigHeader = () => `#ifndef VUESP_GENERATED_CONFIG_H
 #ifndef VUESP_DASHBOARD
 #define VUESP_DASHBOARD ${features.dashboard ? 1 : 0}
 #endif
+#ifndef VUESP_ETHERNET
+#define VUESP_ETHERNET ${features.ethernet ? 1 : 0}
+#endif
 
 // Logging and network defaults.
 #ifndef VUESP_LOG_LEVEL
@@ -646,7 +693,46 @@ const renderConfigHeader = () => `#ifndef VUESP_GENERATED_CONFIG_H
 #ifndef DEF_WIFI_PASS
 #define DEF_WIFI_PASS ${cString(network.wifi.password)}
 #endif
-#ifndef DEF_AUTH_MODE
+// Ethernet defaults stay in Settings even when the ethernet module is off:
+// the binary layout must match between firmware and web builds.
+#ifndef DEF_ETH_ENABLED
+#define DEF_ETH_ENABLED ${network.ethernet.enabled ? 1 : 0}
+#endif
+#ifndef DEF_ETH_DHCP
+#define DEF_ETH_DHCP ${network.ethernet.dhcp ? 1 : 0}
+#endif
+#ifndef DEF_ETH_IP
+#define DEF_ETH_IP ${cArray(network.ethernet.ip)}
+#endif
+#ifndef DEF_ETH_SUBNET
+#define DEF_ETH_SUBNET ${cArray(network.ethernet.subnet)}
+#endif
+#ifndef DEF_ETH_GETEWAY
+#define DEF_ETH_GETEWAY ${cArray(network.ethernet.gateway)}
+#endif
+#ifndef DEF_ETH_DNS
+#define DEF_ETH_DNS ${cArray(network.ethernet.dns)}
+#endif
+${hardwareEthernet ? `// Ethernet PHY (hardware.ethernet).
+#ifndef ETH_TYPE
+#define ETH_TYPE ${hardwareEthernet.type}
+#endif
+#ifndef ETH_ADDR
+#define ETH_ADDR ${hardwareEthernet.addr}
+#endif
+#ifndef ETH_MDC_PIN
+#define ETH_MDC_PIN ${hardwareEthernet.mdc}
+#endif
+#ifndef ETH_MDIO_PIN
+#define ETH_MDIO_PIN ${hardwareEthernet.mdio}
+#endif
+#ifndef ETH_POWER_PIN
+#define ETH_POWER_PIN ${hardwareEthernet.power}
+#endif
+#ifndef ETH_CLK_MODE
+#define ETH_CLK_MODE ${hardwareEthernet.clock}
+#endif
+` : ''}#ifndef DEF_AUTH_MODE
 #define DEF_AUTH_MODE ${network.auth.enabled ? 1 : 0}
 #endif
 #ifndef DEF_AUTH_LOGIN
@@ -841,6 +927,7 @@ const configSnapshot = {
   features,
   network: {
     wifi: network.wifi,
+    ethernet: network.ethernet,
     auth: network.auth,
     discovery: network.discovery,
   },
@@ -955,6 +1042,7 @@ const droppedLocaleSections = [];
 if (!features.script) droppedLocaleSections.push('script', 'scriptStudio');
 if (!features.serial) droppedLocaleSections.push('serial');
 if (!features.modbus) droppedLocaleSections.push('modbus');
+if (!features.ethernet) droppedLocaleSections.push('eth');
 const renderLocaleSections = () => `${JSON.stringify({ drop: droppedLocaleSections }, null, 2)}\n`;
 
 const disabledSrcExcludes = [];
@@ -1084,6 +1172,19 @@ const renderSchema = () => {
         title: 'Железо',
         properties: {
           oneWireBuses: { type: 'integer', minimum: 1, maximum: 8, default: 2 },
+          ethernet: {
+            type: 'object',
+            title: 'Ethernet PHY',
+            properties: {
+              phy: { enum: Object.keys(ETHERNET_PHY_TYPES), default: 'LAN8720' },
+              addr: { type: 'integer', minimum: 0, maximum: 31, default: 0 },
+              mdc: { type: 'integer', minimum: 0, maximum: 48 },
+              mdio: { type: 'integer', minimum: 0, maximum: 48 },
+              power: { type: 'integer', minimum: -1, maximum: 48, default: -1 },
+              clock: { enum: Object.keys(ETHERNET_CLOCK_MODES), default: 'gpio17_out' },
+            },
+            additionalProperties: true,
+          },
           pins: {
             type: 'array',
             items: {
@@ -1139,6 +1240,19 @@ const renderSchema = () => {
               enabled: { type: 'boolean', default: true },
               interval: { type: 'integer', minimum: 1, maximum: 255, default: 5 },
               port: { type: 'integer', minimum: 1, maximum: 65535, default: 12345 },
+            },
+            additionalProperties: true,
+          },
+          ethernet: {
+            type: 'object',
+            title: 'Ethernet',
+            properties: {
+              enabled: { type: 'boolean', default: true },
+              dhcp: { type: 'boolean', default: true },
+              ip: { type: 'string', default: '192.168.1.13' },
+              subnet: { type: 'string', default: '255.255.255.0' },
+              gateway: { type: 'string', default: '192.168.1.1' },
+              dns: { type: 'string', default: '8.8.8.8' },
             },
             additionalProperties: true,
           },

@@ -175,6 +175,9 @@ export const installDemoRuntime = (): void => {
 			peers: 1,
 			wifi: 1,
 			diagnostics: 0,
+			ethernet: 0,
+			ethSpeed: 0,
+			ethIp: [0, 0, 0, 0],
 		},
 		settings: {
 			wifiDhcp: 1,
@@ -193,6 +196,12 @@ export const installDemoRuntime = (): void => {
 			wifiPass: '',
 			authLogin: 'admin',
 			authPass: '',
+			ethEnabled: 0,
+			ethDhcp: 1,
+			ethIp: [192, 168, 1, 13],
+			ethSubnet: [255, 255, 255, 0],
+			ethGateway: [192, 168, 1, 1],
+			ethDns: [8, 8, 8, 8],
 		},
 		device: {
 			key: 0,

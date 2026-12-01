@@ -120,6 +120,15 @@ struct Settings {
   char wifiPass[32];
   char authLogin[12];
   char authPass[12];
+
+  // Ethernet settings stay in the struct even when features.ethernet is off:
+  // the binary layout must match between firmware and web builds.
+  uint8_t ethEnabled;
+  uint8_t ethDhcp;
+  uint8_t ethIp[4];
+  uint8_t ethSubnet[4];
+  uint8_t ethGateway[4];
+  uint8_t ethDns[4];
 };
 
 struct Info {
@@ -147,6 +156,9 @@ struct Info {
   uint8_t peers;
   uint8_t wifi;
   uint8_t diagnostics;
+  uint8_t ethernet;
+  uint8_t ethSpeed;
+  uint8_t ethIp[4];
 };
 
 struct Ping {

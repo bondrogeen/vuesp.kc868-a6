@@ -34,9 +34,12 @@ const isDialog = ref(false);
 const scanList: Ref<Partial<IScan>[]> = ref([]);
 
 let settingsTimer: ReturnType<typeof setInterval> | null = null;
+let infoTimer: ReturnType<typeof setInterval> | null = null;
 const stopSettingsRequest = () => {
   if (settingsTimer) clearInterval(settingsTimer);
+  if (infoTimer) clearInterval(infoTimer);
   settingsTimer = null;
+  infoTimer = null;
 };
 
 const onMessage = ({ key, object }: TMessage) => {
@@ -46,6 +49,10 @@ const onMessage = ({ key, object }: TMessage) => {
 
 const onInit = (send: TSend) => {
   send(KEY.SETTINGS);
+  if (features.ethernet) {
+    send(KEY.INFO);
+    if (!infoTimer) infoTimer = setInterval(() => send(KEY.INFO), 2000);
+  }
   if (settingsTimer) return;
   let attempts = 0;
   settingsTimer = setInterval(() => {
@@ -57,7 +64,7 @@ const onInit = (send: TSend) => {
 
 onUnmounted(stopSettingsRequest);
 
-const { settings, dialogInfo, onSend, onDialog } = useConnection(onInit, onMessage);
+const { settings, main, dialogInfo, onSend, onDialog } = useConnection(onInit, onMessage);
 
 const { defineField, handleSubmit } = useForm({
   validationSchema: (values) =>
@@ -69,6 +76,10 @@ const { defineField, handleSubmit } = useForm({
       wifiSubnet: [ip],
       wifiGateway: [ip],
       wifiDns: [ip],
+      ethIp: settings.value.ethDhcp ? [] : [required, ip],
+      ethSubnet: settings.value.ethDhcp ? [] : [required, ip],
+      ethGateway: settings.value.ethDhcp ? [] : [required, ip],
+      ethDns: settings.value.ethDhcp ? [] : [required, ip],
       authLogin: settings.value.authMode ? [required, maxLen(12)] : [],
       authPass: settings.value.authMode ? [required, maxLen(12)] : [],
       reAuthPassword: settings.value.authMode ? [required, maxLen(12), sameAs('authPass')] : [],
@@ -84,6 +95,10 @@ const [wifiIp, wifiIpProps] = defineField<string>('wifiIp');
 const [wifiSubnet, wifiSubnetProps] = defineField<string>('wifiSubnet');
 const [wifiGateway, wifiGatewayProps] = defineField<string>('wifiGateway');
 const [wifiDns, wifiDnsProps] = defineField<string>('wifiDns');
+const [ethIp, ethIpProps] = defineField<string>('ethIp');
+const [ethSubnet, ethSubnetProps] = defineField<string>('ethSubnet');
+const [ethGateway, ethGatewayProps] = defineField<string>('ethGateway');
+const [ethDns, ethDnsProps] = defineField<string>('ethDns');
 const [authLogin, authLoginProps] = defineField<string>('authLogin');
 const [authPass, authPassProps] = defineField<string>('authPass');
 const [reAuthPassword, reAuthPasswordProps] = defineField<string>('reAuthPassword');
@@ -100,6 +115,10 @@ watch(
     wifiSubnet.value = arrToStr(settings.value.wifiSubnet);
     wifiGateway.value = arrToStr(settings.value.wifiGateway);
     wifiDns.value = arrToStr(settings.value.wifiDns);
+    ethIp.value = arrToStr(settings.value.ethIp);
+    ethSubnet.value = arrToStr(settings.value.ethSubnet);
+    ethGateway.value = arrToStr(settings.value.ethGateway);
+    ethDns.value = arrToStr(settings.value.ethDns);
     authLogin.value = settings.value.authLogin;
     authPass.value = settings.value.authPass;
     reAuthPassword.value = settings.value.authPass;
@@ -116,6 +135,10 @@ const onSubmit = handleSubmit((values) => {
   settings.value.wifiSubnet = strToArr(values.wifiSubnet as string);
   settings.value.wifiGateway = strToArr(values.wifiGateway as string);
   settings.value.wifiDns = strToArr(values.wifiDns as string);
+  settings.value.ethIp = strToArr((values.ethIp as string) || ethIp.value);
+  settings.value.ethSubnet = strToArr((values.ethSubnet as string) || ethSubnet.value);
+  settings.value.ethGateway = strToArr((values.ethGateway as string) || ethGateway.value);
+  settings.value.ethDns = strToArr((values.ethDns as string) || ethDns.value);
   settings.value.authLogin = values.authLogin as string;
   settings.value.authPass = values.authPass as string;
   settings.value.discoveryPort = Number(values.discoveryPort);
@@ -134,6 +157,10 @@ const getValueListWiFi = (mode: number) => listWiFi.find((i) => i.value === mode
 const isWifiDHCP = computed(() => Boolean(settings.value.wifiDhcp || !settings.value.wifiMode));
 const isWifi = computed(() => Boolean(!settings.value.wifiMode));
 const isAuth = computed(() => Boolean(!settings.value.authMode));
+const isEthDhcp = computed(() => Boolean(settings.value.ethDhcp));
+const ethLink = computed(() => Boolean(main.value.info.ethernet));
+const ethSpeed = computed(() => (main.value.info.ethSpeed ? `${main.value.info.ethSpeed} Mbps` : '—'));
+const ethCurrentIp = computed(() => arrToStr(main.value.info.ethIp));
 
 const onReboot = () => {
   onSend(KEY.REBOOT);
@@ -247,6 +274,39 @@ const onUpdate = (name: string, files: FormData) => {
           <v-text-field v-model="wifiGateway" v-bind="wifiGatewayProps" :label="$t('gateway')" :disabled="isWifiDHCP" />
 
           <v-text-field v-model="wifiDns" v-bind="wifiDnsProps" :label="$t('dns')" :disabled="isWifiDHCP" />
+        </div>
+      </div>
+    </VCard>
+
+    <VCard v-if="features.ethernet" :title="$t('eth.title')" hover>
+      <template #header>
+        <div class="col-span-full flex flex-wrap items-center gap-3">
+          <VCheckbox :model-value="Boolean(settings.ethEnabled)" @update:model-value="settings.ethEnabled = $event ? 1 : 0">{{ $t('eth.enabled') }}</VCheckbox>
+          <VCheckbox :model-value="Boolean(settings.ethDhcp)" :disabled="!settings.ethEnabled" @update:model-value="settings.ethDhcp = $event ? 1 : 0">{{ $t('dhcp') }}</VCheckbox>
+          <span class="text-xs font-semibold" :class="ethLink ? 'text-emerald-500' : 'text-amber-500'">
+            {{ ethLink ? $t('eth.linkUp') : $t('eth.linkDown') }}
+          </span>
+        </div>
+      </template>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-x-4">
+        <v-text-field v-model="ethIp" v-bind="ethIpProps" :label="$t('ip')" :disabled="isEthDhcp || !settings.ethEnabled" />
+
+        <v-text-field v-model="ethSubnet" v-bind="ethSubnetProps" :label="$t('subnet')" :disabled="isEthDhcp || !settings.ethEnabled" />
+
+        <v-text-field v-model="ethGateway" v-bind="ethGatewayProps" :label="$t('gateway')" :disabled="isEthDhcp || !settings.ethEnabled" />
+
+        <v-text-field v-model="ethDns" v-bind="ethDnsProps" :label="$t('dns')" :disabled="isEthDhcp || !settings.ethEnabled" />
+      </div>
+
+      <div class="mt-4 grid grid-cols-2 gap-3 border-t border-gray-light-10 pt-3 text-sm dark:border-white/10">
+        <div>
+          <div class="text-xs text-gray-dark-25 dark:text-gray-light-10">{{ $t('eth.speed') }}</div>
+          <div class="mt-1 font-mono">{{ ethSpeed }}</div>
+        </div>
+        <div>
+          <div class="text-xs text-gray-dark-25 dark:text-gray-light-10">{{ $t('eth.currentIp') }}</div>
+          <div class="mt-1 font-mono">{{ ethCurrentIp }}</div>
         </div>
       </div>
     </VCard>
