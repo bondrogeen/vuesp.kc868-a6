@@ -7,7 +7,6 @@ import { Buffer } from 'node:buffer';
 import { existsSync, readFileSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import VueRouter from 'unplugin-vue-router/vite';
-import { compression } from 'vite-plugin-compression2';
 import pkg from '../vue/package.json';
 
 import Components from 'unplugin-vue-components/vite';
@@ -115,6 +114,12 @@ export default defineConfig(({ mode }) => {
       outDir: mode === 'demo' ? '../demo-dist' : env.VITE_OUTPUT_DIR ?? '../data/www/',
       emptyOutDir: true,
       cssCodeSplit: false,
+      minify: 'terser',
+      terserOptions: {
+        compress: { passes: 3, drop_debugger: true },
+        mangle: true,
+        format: { comments: false },
+      },
       rollupOptions: {
         output: {
           inlineDynamicImports: true,
@@ -128,13 +133,6 @@ export default defineConfig(({ mode }) => {
       VueRouter({ routesFolder: 'src/pages', exclude: disabledPagePatterns }),
       vue(),
       tailwindcss(),
-      compression({
-        filename: '[path][base].gz',
-        algorithm: 'gzip',
-        deleteOriginalAssets: mode !== 'demo',
-        include: /\.(js|css|svg|ttf|woff|eot|json)$/i,
-        threshold: 0,
-      }),
       Components(),
     ],
     resolve: {

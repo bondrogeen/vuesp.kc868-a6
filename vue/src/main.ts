@@ -10,7 +10,6 @@ import router from '@/router/index.ts';
 import vuesp from 'vuesp-components';
 import { i18nPlugin, i18nPluralizer } from 'vuesp-components/plugins';
 import type { TI18nPluralRule } from 'vuesp-components/types';
-import { ENUMS, STRUCTS } from '@/generated/protocol';
 
 const customRules: Record<string, TI18nPluralRule> = {
   ru: (count, forms) => {
@@ -43,8 +42,8 @@ const app = createApp(App);
       throw new Error('Failed to load configuration from device');
     }
 
-    const { locales, struct: _struct, ...resDefault } = res.data.value;
-    struct.init({ enums: ENUMS, structs: STRUCTS });
+    const { locales, struct: schema, ...resDefault } = res.data.value;
+    struct.init({ enums: schema.enums, structs: schema.structs });
     pinia.use(({ store }) => {
       if (resDefault && store.$id === 'app') {
         store.$patch(resDefault);

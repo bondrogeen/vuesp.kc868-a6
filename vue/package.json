@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "preview": "vite preview",
-    "build-web": "vue-tsc -b && vite build",
+    "build-web": "vue-tsc -b && vite build && node ./scripts/compress.mjs --dir ../data/www",
     "prebuild-web": "npm run config && npm run manifest && npm run protocol && npm run data-schema",
     "build": "npm run scripts && npm run build-web && npm run firmware",
     "predev": "npm run config && npm run data-schema",
@@ -44,7 +44,7 @@
     "tests": "cd ../src/tests && g++ -std=c++11 -DVUESP_LOG_LEVEL=3 -I.. -I. -o test_bytecode test_bytecode.cpp arduino_stub.cpp ../runner/bytecode/BytecodeFormat.cpp ../runner/bytecode/BytecodeInstruction.cpp ../runner/bytecode/BytecodeVerifier.cpp ../runner/bytecode/BytecodeVM.cpp && ./test_bytecode && g++ -std=c++11 -DVUESP_LOG_LEVEL=3 -I.. -I. -o test_bytecode_pack test_bytecode_pack.cpp ../runner/bytecode/BytecodeFormat.cpp ../runner/bytecode/BytecodePack.cpp && ./test_bytecode_pack && g++ -std=c++11 -DVUESP_LOG_LEVEL=3 -I.. -I. -o test_data test_data.cpp ../data/DataRegistry.cpp && ./test_data",
     "test:script": "node --test src/lib/script/*.test.ts",
     "lint:fix": "eslint . --fix",
-    "build:demo": "npm run config && npm run data-schema && npm run protocol && vite build --mode demo",
+    "build:demo": "npm run config && npm run data-schema && npm run protocol && vite build --mode demo && node ./scripts/compress.mjs --dir ../demo-dist --keep",
     "sync:demo": "rm -rf ../../vuesp.ru/public/demo-app && cp -r ../demo-dist ../../vuesp.ru/public/demo-app",
     "demo": "npm run build:demo && npm run sync:demo",
     "protocol": "node ./scripts/protocol-and-json.js",
@@ -64,6 +64,7 @@
     "vuesp-struct": "^2.0.1"
   },
   "devDependencies": {
+    "@gfx/zopfli": "^1.0.15",
     "@tailwindcss/vite": "^4.1.5",
     "@types/websocket": "1.0.10",
     "@vitejs/plugin-vue": "^5.2.2",
@@ -75,11 +76,11 @@
     "node-gzip": "^1.1.2",
     "playwright": "^1.65.0",
     "prettier": "^3.5.3",
+    "terser": "^5.51.2",
     "typescript": "~5.9.3",
     "unplugin-vue-components": "^32.1.0",
     "unplugin-vue-router": "^0.12.0",
     "vite": "^6.4.3",
-    "vite-plugin-compression2": "^1.3.3",
     "vue-tsc": "^3.3.14",
     "ws": "^8.22.1",
     "yaml": "^2.9.1"
