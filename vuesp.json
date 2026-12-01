@@ -32,7 +32,7 @@
   "template": {
     "source": "github:bondrogeen/vuesp",
     "ref": "master",
-    "commit": "efff9cc3283e8d63184e28a78c77aa1d0777eeac"
+    "commit": "e6d0df1fea59145a1a6eb3efb03bacf9cd771bb3"
   },
   "ownerVerify": "vuesp-verify-37ac4e0bdd8794d4adf35eae10dd8299"
 }
