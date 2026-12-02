@@ -66,48 +66,14 @@ bool validateModbusProfile(const ModbusProfile& profile) {
     if (!validText(point.unit, sizeof(point.unit))) return false;
     if (point.var != 0xFF && point.var >= profile.varCount) return false;
 
-    if (point.device == MODBUS_DEVICE_SLAVE) {
-      if (point.fc != 3 && point.fc != 4) return false;
-      if (point.type != MODBUS_TYPE_U16 && point.type != MODBUS_TYPE_S16 &&
-          point.type != MODBUS_TYPE_U32 && point.type != MODBUS_TYPE_S32 &&
-          point.type != MODBUS_TYPE_FLOAT32) return false;
-      if (point.address < MODBUS_SLAVE_ADDR_START) return false;
-      if (point.var == 0xFF) return false;
-
-      uint8_t minWidth = 1;
-      if (point.type == MODBUS_TYPE_U32 || point.type == MODBUS_TYPE_S32 ||
-          point.type == MODBUS_TYPE_FLOAT32) minWidth = 2;
-      const uint8_t width = point.registers ? point.registers : minWidth;
-      if (width < minWidth || width > MODBUS_ENCODE_MAX_REGS) return false;
-      if ((uint32_t)point.address + width > MODBUS_SLAVE_ADDR_START + MODBUS_SLAVE_REG_COUNT) return false;
-    } else {
-      if (point.device >= profile.deviceCount) return false;
-      if (point.fc < 1 || point.fc > 4) return false;
-    }
-  }
-
-  for (uint8_t i = 0; i < profile.pointCount; i++) {
-    const ModbusPoint& a = profile.points[i];
-    if (a.device != MODBUS_DEVICE_SLAVE) continue;
-    uint8_t minA = 1;
-    if (a.type == MODBUS_TYPE_U32 || a.type == MODBUS_TYPE_S32 ||
-        a.type == MODBUS_TYPE_FLOAT32) minA = 2;
-    const uint8_t widthA = a.registers ? a.registers : minA;
-    for (uint8_t j = i + 1; j < profile.pointCount; j++) {
-      const ModbusPoint& b = profile.points[j];
-      if (b.device != MODBUS_DEVICE_SLAVE) continue;
-      uint8_t minB = 1;
-      if (b.type == MODBUS_TYPE_U32 || b.type == MODBUS_TYPE_S32 ||
-          b.type == MODBUS_TYPE_FLOAT32) minB = 2;
-      const uint8_t widthB = b.registers ? b.registers : minB;
-      if (a.address < (uint32_t)b.address + widthB && b.address < (uint32_t)a.address + widthA) return false;
-    }
+    if (point.device >= profile.deviceCount) return false;
+    if (point.fc < 1 || point.fc > 4) return false;
   }
 
   uint8_t sourceCount[MODBUS_VARS_MAX] = {0};
   for (uint8_t i = 0; i < profile.pointCount; i++) {
     const ModbusPoint& point = profile.points[i];
-    if (point.var == 0xFF || point.device == MODBUS_DEVICE_SLAVE) continue;
+    if (point.var == 0xFF) continue;
     if (sourceCount[point.var]++ > 0) return false;
     if (profile.vars[point.var].source[0]) return false;
   }

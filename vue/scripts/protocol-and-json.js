@@ -261,10 +261,42 @@ const filterDashboard = async (data) => {
   }
 };
 
+const pathResolved = normalize(join(cwd, '../config/project.resolved.json'));
+
+const mergeModuleScriptFiles = async (data) => {
+  let resolved;
+  try {
+    resolved = JSON.parse(await fs.readFile(pathResolved, 'utf8'));
+  } catch {
+    return;
+  }
+  const modules = Array.isArray(resolved.enabledModules) ? resolved.enabledModules : [];
+  for (const id of modules) {
+    const base = normalize(join(cwd, '../config/modules', id));
+    try {
+      const constants = JSON.parse(await fs.readFile(join(base, 'constants.json'), 'utf8'));
+      data.constants = data.constants ?? { items: {}, args: {} };
+      data.constants.items = { ...(data.constants.items ?? {}), ...(constants.items ?? {}) };
+      data.constants.args = { ...(data.constants.args ?? {}), ...(constants.args ?? {}) };
+    } catch {
+      // Module has no constants.json.
+    }
+    try {
+      const suggestions = JSON.parse(await fs.readFile(join(base, 'suggestions.json'), 'utf8'));
+      if (Array.isArray(suggestions)) {
+        data.suggestions = [...(Array.isArray(data.suggestions) ? data.suggestions : []), ...suggestions];
+      }
+    } catch {
+      // Module has no suggestions.json.
+    }
+  }
+};
+
 const run = async () => {
   const source = await fs.readFile(pathProtocol, 'utf8');
   const protocol = parseProtocol(source, { file: 'src/const/protocol.h' });
   const dataJson = await mergeJsonFiles(pathJson);
+  await mergeModuleScriptFiles(dataJson);
   validateConstants(dataJson.constants);
   await filterLocales(dataJson);
   await filterDashboard(dataJson);

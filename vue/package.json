@@ -1,6 +1,6 @@
 {
   "name": "vuesp.kc868-a6",
-  "version": "6.2.0",
+  "version": "6.3.0",
   "description": "vuesp.kc868-a6-v6 — Vuesp project with a local web interface",
   "license": "MIT",
   "type": "module",
@@ -25,7 +25,7 @@
     "dev": "vite",
     "prefirmware": "npm run config",
     "firmware": "cd ../ && sh scripts/script.sh build",
-    "scripts": "npm run config && npm run increment && npm run recovery && npm run protocol && npm run data-schema && npm run default-scripts",
+    "scripts": "npm run config && npm run manifest && npm run increment && npm run recovery && npm run protocol && npm run data-schema && npm run default-scripts",
     "config": "node ../scripts/generators/config.mjs && node ../scripts/generators/modbus-map.mjs",
     "config:check": "node ../scripts/generators/config.mjs --check && node ../scripts/generators/modbus-map.mjs --check",
     "config:preview": "node ../scripts/generators/config.mjs --preview",

@@ -33,5 +33,7 @@ hardware:
     - { register: 21, source: inputRaw, label: modbus.kcRawInput }
     - { register: 22, source: outputRaw, label: modbus.kcRawOutput }
 
-# Static slave bank. Empty by default; add points here to expose them on 100-131.
-slave: []
+# Universal slave register bank. Raw 16-bit cells; value types live in scripts.
+slave:
+  start: 100
+  count: 32

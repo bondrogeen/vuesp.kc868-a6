@@ -62,19 +62,6 @@ const TYPES = {
   bcd: 'MODBUS_MAP_TYPE_BCD',
 };
 
-const TYPE_REGISTERS = {
-  u16: 1,
-  s16: 1,
-  u32: 2,
-  s32: 2,
-  float32: 2,
-  bool: 1,
-  string: 1,
-  bit: 1,
-  enum: 1,
-  bcd: 1,
-};
-
 const ROLES = {
   off: 'MODBUS_MAP_ROLE_OFF',
   slave: 'MODBUS_MAP_ROLE_SLAVE',
@@ -223,39 +210,22 @@ for (let index = 0; index < rawSystem.length; index += 1) {
 }
 system.sort((a, b) => a.register - b.register);
 
-const rawSlave = Array.isArray(raw.slave) ? raw.slave : [];
-const slave = [];
-const slaveAddresses = new Set();
-for (let index = 0; index < rawSlave.length; index += 1) {
-  const item = rawSlave[index];
-  const label = `slave[${index}]`;
-  if (!item || typeof item !== 'object') {
-    fail(`${label}: expected object`);
-    continue;
-  }
-  const address = integer(item.address, null, `${label}.address`, 100, 131);
-  if (address === null) continue;
-  if (slaveAddresses.has(address)) fail(`${label}.address: duplicate ${address}`);
-  slaveAddresses.add(address);
-  const typeName = string(item.type, 'u16', `${label}.type`);
-  if (!TYPES[typeName]) fail(`${label}.type: expected ${Object.keys(TYPES).join(', ')}`);
-  const registers = TYPE_REGISTERS[typeName] ?? 1;
-  if (address + registers > 132) fail(`${label}: address ${address} + ${registers} registers exceeds 131`);
-  const sourceName = string(item.source, 'none', `${label}.source`);
-  if (!SOURCES[sourceName]) fail(`${label}.source: expected ${Object.keys(SOURCES).join(', ')}`);
-  slave.push({
-    address,
-    type: typeName,
-    registers,
-    decimals: integer(item.decimals, 0, `${label}.decimals`, 0, 6),
-    source: sourceName,
-    index: integer(item.index, 0, `${label}.index`, 0, 255),
-    var: string(item.var, '', `${label}.var`),
-    name: requiredString(item.name, `${label}.name`),
-    unit: string(item.unit, '', `${label}.unit`),
-  });
+const rawSlave = raw.slave ?? {};
+if (Array.isArray(rawSlave) || typeof rawSlave !== 'object') {
+  fail('slave: expected object { start, count }');
 }
-slave.sort((a, b) => a.address - b.address);
+const slaveStart = integer(rawSlave.start, 100, 'slave.start', 100, 65535);
+const slaveCount = integer(rawSlave.count, 32, 'slave.count', 0, 128);
+if ((slaveStart ?? 100) + (slaveCount ?? 32) > 65536) {
+  fail('slave: start + count exceeds 65535');
+}
+for (let offset = 0; offset < (slaveCount ?? 32); offset += 1) {
+  const register = (slaveStart ?? 100) + offset;
+  if (usedRegisters.has(register)) {
+    fail(`slave: register ${register} overlaps a system register`);
+  }
+}
+const slave = { start: slaveStart ?? 100, count: slaveCount ?? 32 };
 
 if (errors.length > 0) {
   for (const message of errors) console.error(`[modbus-map] error: ${message}`);
@@ -309,20 +279,6 @@ ${system
 };
 static const uint8_t kModbusMapSystemCount = ${system.length};
 
-${
-  slave.length > 0
-    ? `static const ModbusMapSlave kModbusMapSlave[] = {
-${slave
-        .map(
-          (item) =>
-            `    {${item.address}, ${TYPES[item.type]}, ${item.registers}, ${item.decimals}, ${SOURCES[item.source]}, ${item.index}, ${cString(item.var)}, ${cString(item.name)}, ${cString(item.unit)}},`,
-        )
-        .join('\n')}
-};
-static const uint8_t kModbusMapSlaveCount = ${slave.length};`
-    : 'static const ModbusMapSlave kModbusMapSlave[1] = {{0}};\nstatic const uint8_t kModbusMapSlaveCount = 0;'
-}
-
 #endif
 `;
 
@@ -347,17 +303,7 @@ const json = {
     index: item.index,
     label: item.label,
   })),
-  slave: slave.map((item) => ({
-    address: item.address,
-    name: item.name,
-    type: item.type,
-    registers: item.registers,
-    decimals: item.decimals,
-    unit: item.unit,
-    source: item.source,
-    index: item.index,
-    var: item.var,
-  })),
+  slave: { start: slave.start, count: slave.count },
 };
 
 const configHeader = `#ifndef VUESP_GENERATED_MODBUS_MAP_CONFIG_H
@@ -368,6 +314,8 @@ const configHeader = `#ifndef VUESP_GENERATED_MODBUS_MAP_CONFIG_H
 #define MODBUS_MAP_DEFAULT_RX ${hardware.rx}
 #define MODBUS_MAP_DEFAULT_TX ${hardware.tx}
 #define MODBUS_MAP_DEFAULT_DE ${hardware.de}
+#define MODBUS_MAP_SLAVE_START ${slave.start}
+#define MODBUS_MAP_SLAVE_COUNT ${slave.count}
 
 #endif
 `;

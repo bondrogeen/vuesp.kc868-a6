@@ -15,6 +15,10 @@
 #include "../tasks/tasks.h"
 #include "../webserver/webserver.h"
 
+#if VUESP_SCRIPT
+#include "../runner/bytecode/BytecodeService.h"
+#endif
+
 #include "./board.h"
 
 #define MODBUS_FRAME_GAP_MS 5
@@ -239,144 +243,87 @@ static bool readSystemRegister(uint16_t index, uint16_t& value) {
   }
 }
 
-static uint8_t mapSlaveRegisters(const ModbusMapSlave& entry) {
-  return entry.registers ? entry.registers : 1;
+#if MODBUS_SLAVE_REG_COUNT > 0
+static uint16_t slaveBank[MODBUS_SLAVE_REG_COUNT];
+static uint8_t slaveWritableMask[(MODBUS_SLAVE_REG_COUNT + 7) / 8];
+#else
+static uint16_t slaveBank[1];
+static uint8_t slaveWritableMask[1];
+#endif
+
+static bool bankAddress(uint16_t address, uint16_t& offset) {
+  if (address < MODBUS_SLAVE_ADDR_START) return false;
+  const uint32_t index = (uint32_t)address - MODBUS_SLAVE_ADDR_START;
+  if (index >= MODBUS_SLAVE_REG_COUNT) return false;
+  offset = (uint16_t)index;
+  return true;
 }
 
-static bool writableSlaveSource(uint8_t source) {
-  return source == MODBUS_MAP_SRC_OUTPUT || source == MODBUS_MAP_SRC_PORT || source == MODBUS_MAP_SRC_DAC ||
-         source == MODBUS_MAP_SRC_VAR;
+static bool bankRange(uint16_t address, uint16_t count, uint16_t& offset) {
+  if (count == 0 || !bankAddress(address, offset)) return false;
+  return (uint32_t)offset + count <= MODBUS_SLAVE_REG_COUNT;
 }
 
-static const ModbusMapSlave* findMapSlave(uint16_t address, uint8_t& offset) {
-  for (uint8_t i = 0; i < kModbusMapSlaveCount; i++) {
-    const ModbusMapSlave& entry = kModbusMapSlave[i];
-    const uint8_t width = mapSlaveRegisters(entry);
-    if (address >= entry.address && address < (uint16_t)(entry.address + width)) {
-      offset = (uint8_t)(address - entry.address);
-      return &entry;
-    }
-  }
-  offset = 0;
-  return nullptr;
+static bool bankWritable(uint16_t offset) {
+  return (slaveWritableMask[offset >> 3] & (uint8_t)(1u << (offset & 7))) != 0;
 }
 
-static ModbusPoint mapSlaveView(const ModbusMapSlave& entry) {
-  ModbusPoint point = {};
-  point.device = MODBUS_DEVICE_SLAVE;
-  point.fc = 3;
-  point.address = entry.address;
-  point.type = entry.type;
-  point.registers = mapSlaveRegisters(entry);
-  point.decimals = entry.decimals;
-  point.scale = 1;
-  point.offset = 0;
-  point.var = 0xFF;
-  point.flags = writableSlaveSource(entry.source) ? MODBUS_FLAG_WRITABLE : 0;
-  strncpy(point.name, entry.name, sizeof(point.name) - 1);
-  strncpy(point.unit, entry.unit, sizeof(point.unit) - 1);
-  strncpy(point.id, entry.name, sizeof(point.id) - 1);
-  return point;
+static void bankSetWritable(uint16_t offset, bool writable) {
+  const uint8_t bit = (uint8_t)(1u << (offset & 7));
+  if (writable) slaveWritableMask[offset >> 3] |= bit;
+  else slaveWritableMask[offset >> 3] &= (uint8_t)~bit;
 }
 
-static bool readSlaveValue(const ModbusMapSlave& entry, double& value, char* text, size_t textSize) {
-  value = 0;
-  if (text && textSize) text[0] = 0;
-
-  switch (entry.source) {
-    case MODBUS_MAP_SRC_OUTPUT: {
-      const int bit = readCoil(entry.index);
-      if (bit < 0) return false;
-      value = bit;
-      return true;
-    }
-    case MODBUS_MAP_SRC_INPUT: {
-      const int bit = readDiscrete(entry.index);
-      if (bit < 0) return false;
-      value = bit;
-      return true;
-    }
-    case MODBUS_MAP_SRC_OUTPUT_MASK:
-      value = mapMask(true);
-      return true;
-    case MODBUS_MAP_SRC_INPUT_MASK:
-      value = mapMask(false);
-      return true;
-    case MODBUS_MAP_SRC_ADC: {
-      uint16_t analog = 0;
-      if (entry.index >= kModbusMapAdcCount || !getValue(kModbusMapAdc[entry.index].gpio, analog)) return false;
-      value = analog;
-      return true;
-    }
-    case MODBUS_MAP_SRC_DAC: {
-      uint16_t analog = 0;
-      if (entry.index >= kModbusMapDacCount || !getValue(kModbusMapDac[entry.index].gpio, analog)) return false;
-      value = analog;
-      return true;
-    }
-    case MODBUS_MAP_SRC_PORT: {
-      uint16_t portValue = 0;
-      if (!getValue(entry.index, portValue)) return false;
-      value = portValue;
-      return true;
-    }
-    case MODBUS_MAP_SRC_VAR: {
-      for (uint8_t i = 0; i < modbusProfile.varCount; i++) {
-        if (strncmp(modbusProfile.vars[i].id, entry.var, sizeof(modbusProfile.vars[i].id)) != 0) continue;
-        const ModbusVarValue& live = modbus.vars[i];
-        value = live.value;
-        if (text && textSize && live.text[0]) strncpy(text, live.text, textSize - 1);
-        return true;
-      }
-      return false;
-    }
-    default:
-      return false;
-  }
+static bool bankRead(uint16_t address, uint16_t count, uint16_t* out) {
+  uint16_t offset = 0;
+  if (!out || !bankRange(address, count, offset)) return false;
+  for (uint16_t i = 0; i < count; i++) out[i] = slaveBank[offset + i];
+  return true;
 }
 
-static bool writeSlaveValue(const ModbusMapSlave& entry, double value, const char* text) {
-  switch (entry.source) {
-    case MODBUS_MAP_SRC_OUTPUT:
-      return writeCoil(entry.index, value != 0);
-    case MODBUS_MAP_SRC_PORT: {
-      uint16_t current = 0;
-      if (!getValue(entry.index, current)) return false;
-      setValue(entry.index, (uint16_t)value);
-      updatePort(entry.index, (uint16_t)value);
-      return true;
-    }
-    case MODBUS_MAP_SRC_DAC:
-      if (entry.index >= kModbusMapDacCount) return false;
-      return modbusBoardWriteAnalog(kModbusMapDac[entry.index].gpio, (uint16_t)value);
-    case MODBUS_MAP_SRC_VAR:
-      for (uint8_t i = 0; i < modbusProfile.varCount; i++) {
-        if (strncmp(modbusProfile.vars[i].id, entry.var, sizeof(modbusProfile.vars[i].id)) != 0) continue;
-        return modbusSetVarValue(i, value, text);
-      }
-      return false;
-    default:
-      return false;
-  }
+static bool bankWrite(uint16_t address, uint16_t count, const uint16_t* in) {
+  uint16_t offset = 0;
+  if (!in || !bankRange(address, count, offset)) return false;
+  for (uint16_t i = 0; i < count; i++) slaveBank[offset + i] = in[i];
+  return true;
+}
+
+static void emitSlaveRead(uint16_t start, uint16_t count, uint8_t function) {
+#if VUESP_SCRIPT
+  const uint32_t bankStart = MODBUS_SLAVE_ADDR_START;
+  const uint32_t bankEnd = bankStart + MODBUS_SLAVE_REG_COUNT;
+  const uint32_t lo = start > bankStart ? start : bankStart;
+  const uint32_t hi = (uint32_t)start + count < bankEnd ? (uint32_t)start + count : bankEnd;
+  if (hi > lo) bytecodeService.vm().emitEvent("modbus_slave_read", 3, (int)lo, (int)(hi - lo), (int)function);
+#else
+  (void)start;
+  (void)count;
+  (void)function;
+#endif
+}
+
+static void emitSlaveWrite(uint16_t start, uint16_t count, uint8_t function) {
+#if VUESP_SCRIPT
+  const uint32_t bankStart = MODBUS_SLAVE_ADDR_START;
+  const uint32_t bankEnd = bankStart + MODBUS_SLAVE_REG_COUNT;
+  const uint32_t lo = start > bankStart ? start : bankStart;
+  const uint32_t hi = (uint32_t)start + count < bankEnd ? (uint32_t)start + count : bankEnd;
+  if (hi > lo) bytecodeService.vm().emitEvent("modbus_slave_write", 3, (int)lo, (int)(hi - lo), (int)function);
+#else
+  (void)start;
+  (void)count;
+  (void)function;
+#endif
 }
 
 static bool readRegister(uint16_t index, uint16_t& value) {
   if (index < MODBUS_SLAVE_ADDR_START) return readSystemRegister(index, value);
-
-  uint8_t offset = 0;
-  const ModbusMapSlave* entry = findMapSlave(index, offset);
-  if (!entry) {
+  uint16_t offset = 0;
+  if (!bankAddress(index, offset)) {
     value = 0;
     return true;
   }
-
-  const ModbusPoint point = mapSlaveView(*entry);
-  double live = 0;
-  char text[16] = {0};
-  readSlaveValue(*entry, live, text, sizeof(text));
-  uint8_t encoded[MODBUS_ENCODE_MAX_REGS * 2] = {0};
-  modbusEncodeRegisters(point, live, text, encoded);
-  value = (uint16_t)((encoded[offset * 2] << 8) | encoded[offset * 2 + 1]);
+  value = slaveBank[offset];
   return true;
 }
 
@@ -405,13 +352,244 @@ static bool writeSystemRegister(uint16_t index, uint16_t value) {
 
 static bool writeHolding(uint16_t index, uint16_t value) {
   if (index < MODBUS_SLAVE_ADDR_START) return writeSystemRegister(index, value);
-
-  uint8_t offset = 0;
-  const ModbusMapSlave* entry = findMapSlave(index, offset);
-  if (!entry || offset != 0) return false;
-  if (!writableSlaveSource(entry->source) || mapSlaveRegisters(*entry) != 1) return false;
-  return writeSlaveValue(*entry, value, nullptr);
+  uint16_t offset = 0;
+  if (!bankAddress(index, offset) || !bankWritable(offset)) return false;
+  slaveBank[offset] = value;
+  return true;
 }
+
+#if VUESP_SCRIPT
+#if MODBUS_SLAVE_REG_COUNT > 0
+static uint16_t bankScratch[MODBUS_SLAVE_REG_COUNT];
+static uint8_t bankScratchBytes[MODBUS_SLAVE_REG_COUNT * 2];
+static char bankScratchText[MODBUS_SLAVE_REG_COUNT * 2 + 1];
+#else
+static uint16_t bankScratch[1];
+static uint8_t bankScratchBytes[2];
+static char bankScratchText[3];
+#endif
+
+static bool bankParamNumber(const Value& value, double& out) {
+  switch (value.type) {
+    case VAL_INT:
+      out = (double)value.intVal;
+      return true;
+    case VAL_UINT:
+      out = (double)value.uintVal;
+      return true;
+    case VAL_FLOAT:
+      out = (double)value.floatVal;
+      return true;
+    default:
+      return false;
+  }
+}
+
+static bool bankParamIndex(const Value& value, uint16_t& out) {
+  double number = 0;
+  if (!bankParamNumber(value, number) || number < 0 || number > 65535) return false;
+  out = (uint16_t)number;
+  return true;
+}
+
+static uint8_t bankTypeRegisters(uint8_t type) {
+  switch (type) {
+    case MODBUS_SLAVE_TYPE_U16:
+    case MODBUS_SLAVE_TYPE_S16:
+    case MODBUS_SLAVE_TYPE_BOOL:
+      return 1;
+    case MODBUS_SLAVE_TYPE_U32:
+    case MODBUS_SLAVE_TYPE_S32:
+    case MODBUS_SLAVE_TYPE_F32:
+      return 2;
+    default:
+      return 0;
+  }
+}
+
+static uint8_t bankTypePoint(uint8_t type) {
+  switch (type) {
+    case MODBUS_SLAVE_TYPE_U16:
+      return MODBUS_TYPE_U16;
+    case MODBUS_SLAVE_TYPE_S16:
+      return MODBUS_TYPE_S16;
+    case MODBUS_SLAVE_TYPE_U32:
+      return MODBUS_TYPE_U32;
+    case MODBUS_SLAVE_TYPE_S32:
+      return MODBUS_TYPE_S32;
+    case MODBUS_SLAVE_TYPE_F32:
+      return MODBUS_TYPE_FLOAT32;
+    case MODBUS_SLAVE_TYPE_BOOL:
+      return MODBUS_TYPE_BOOL;
+    default:
+      return MODBUS_TYPE_U16;
+  }
+}
+
+static void bankRegistersToBytes(const uint16_t* regs, uint8_t count) {
+  for (uint8_t i = 0; i < count; i++) {
+    bankScratchBytes[i * 2] = (uint8_t)(regs[i] >> 8);
+    bankScratchBytes[i * 2 + 1] = (uint8_t)(regs[i] & 0xFF);
+  }
+}
+
+static void bankBytesToRegisters(const uint8_t* bytes, uint8_t count, uint16_t* regs) {
+  for (uint8_t i = 0; i < count; i++) {
+    regs[i] = (uint16_t)(((uint16_t)bytes[i * 2] << 8) | bytes[i * 2 + 1]);
+  }
+}
+
+static bool slaveReadHandler(uint8_t paramCount, const Value* params, Value& result, void*) {
+  if (paramCount < 2 || paramCount > 3) return false;
+
+  uint16_t address = 0;
+  uint16_t count = 0;
+  if (!bankParamIndex(params[0], address)) return false;
+  double typeNumber = 0;
+  if (!bankParamNumber(params[1], typeNumber) || typeNumber < 0 || typeNumber > 7) return false;
+  const uint8_t type = (uint8_t)typeNumber;
+
+  if (type == MODBUS_SLAVE_TYPE_STR || type == MODBUS_SLAVE_TYPE_RAW) {
+    if (paramCount < 3 || !bankParamIndex(params[2], count) || count == 0 || count > 125) return false;
+  } else {
+    count = bankTypeRegisters(type);
+    if (count == 0) return false;
+    if (paramCount == 3) {
+      uint16_t requested = 0;
+      if (!bankParamIndex(params[2], requested) || requested != count) return false;
+    }
+  }
+
+  if (!bankRead(address, count, bankScratch)) return false;
+  bankRegistersToBytes(bankScratch, (uint8_t)count);
+
+  if (type == MODBUS_SLAVE_TYPE_RAW) {
+    result.type = VAL_ARRAY;
+    result.arrayVal.data = bankScratchBytes;
+    result.arrayVal.len = (uint8_t)(count * 2);
+    return true;
+  }
+
+  if (type == MODBUS_SLAVE_TYPE_STR) {
+    size_t out = 0;
+    for (uint16_t i = 0; i < count && out + 1 < sizeof(bankScratchText); i++) {
+      const uint8_t hi = (uint8_t)(bankScratch[i] >> 8);
+      const uint8_t lo = (uint8_t)(bankScratch[i] & 0xFF);
+      if (hi) bankScratchText[out++] = (char)hi;
+      if (lo && out + 1 < sizeof(bankScratchText)) bankScratchText[out++] = (char)lo;
+    }
+    bankScratchText[out] = '\0';
+    result.type = VAL_STRING;
+    result.stringVal.data = bankScratchText;
+    result.stringVal.len = (uint8_t)out;
+    return true;
+  }
+
+  ModbusPoint point = {};
+  point.type = bankTypePoint(type);
+  point.registers = (uint8_t)count;
+  point.scale = 1;
+  point.offset = 0;
+  char text[8] = {0};
+  const double value = modbusDecodeRegisters(point, bankScratchBytes, (uint8_t)count, text, sizeof(text));
+
+  switch (type) {
+    case MODBUS_SLAVE_TYPE_S16:
+    case MODBUS_SLAVE_TYPE_S32:
+      result.type = VAL_INT;
+      result.intVal = (int32_t)value;
+      break;
+    case MODBUS_SLAVE_TYPE_F32:
+      result.type = VAL_FLOAT;
+      result.floatVal = (float)value;
+      break;
+    default:
+      result.type = VAL_UINT;
+      result.uintVal = (uint32_t)value;
+      break;
+  }
+  return true;
+}
+
+static bool slaveWriteHandler(uint8_t paramCount, const Value* params, Value& result, void*) {
+  result.type = VAL_INT;
+  result.intVal = 0;
+  if (paramCount < 3 || paramCount > 4) return true;
+
+  uint16_t address = 0;
+  if (!bankParamIndex(params[0], address)) return true;
+  double typeNumber = 0;
+  if (!bankParamNumber(params[1], typeNumber) || typeNumber < 0 || typeNumber > 7) return true;
+  const uint8_t type = (uint8_t)typeNumber;
+
+  uint16_t count = 0;
+  if (type == MODBUS_SLAVE_TYPE_STR || type == MODBUS_SLAVE_TYPE_RAW) {
+    if (paramCount < 4 || !bankParamIndex(params[3], count) || count == 0 || count > 125) return true;
+  } else {
+    count = bankTypeRegisters(type);
+    if (count == 0) return true;
+    if (paramCount == 4) {
+      uint16_t requested = 0;
+      if (!bankParamIndex(params[3], requested) || requested != count) return true;
+    }
+  }
+
+  if (type == MODBUS_SLAVE_TYPE_RAW) {
+    if (params[2].type != VAL_ARRAY || params[2].arrayVal.len < count * 2) return true;
+    bankBytesToRegisters(params[2].arrayVal.data, (uint8_t)count, bankScratch);
+    result.intVal = bankWrite(address, count, bankScratch) ? 1 : 0;
+    return true;
+  }
+
+  if (type == MODBUS_SLAVE_TYPE_STR) {
+    if (params[2].type != VAL_STRING) return true;
+    const char* text = params[2].stringVal.data;
+    const uint8_t len = params[2].stringVal.len;
+    for (uint16_t i = 0; i < count; i++) {
+      const uint8_t hi = i * 2 < len ? (uint8_t)text[i * 2] : 0;
+      const uint8_t lo = i * 2 + 1 < len ? (uint8_t)text[i * 2 + 1] : 0;
+      bankScratch[i] = (uint16_t)((hi << 8) | lo);
+    }
+    result.intVal = bankWrite(address, count, bankScratch) ? 1 : 0;
+    return true;
+  }
+
+  double number = 0;
+  if (!bankParamNumber(params[2], number)) return true;
+  ModbusPoint point = {};
+  point.type = bankTypePoint(type);
+  point.registers = (uint8_t)count;
+  point.scale = 1;
+  point.offset = 0;
+  modbusEncodeRegisters(point, number, nullptr, bankScratchBytes);
+  bankBytesToRegisters(bankScratchBytes, (uint8_t)count, bankScratch);
+  result.intVal = bankWrite(address, count, bankScratch) ? 1 : 0;
+  return true;
+}
+
+static bool slaveWritableHandler(uint8_t paramCount, const Value* params, Value& result, void*) {
+  result.type = VAL_INT;
+  result.intVal = 0;
+  if (paramCount < 2 || paramCount > 3) return true;
+
+  uint16_t address = 0;
+  uint16_t count = 0;
+  if (!bankParamIndex(params[0], address) || !bankParamIndex(params[1], count)) return true;
+  uint16_t offset = 0;
+  if (!bankRange(address, count, offset)) return true;
+
+  bool writable = true;
+  if (paramCount == 3) {
+    double enabled = 0;
+    if (!bankParamNumber(params[2], enabled)) return true;
+    writable = enabled != 0;
+  }
+
+  for (uint16_t i = 0; i < count; i++) bankSetWritable((uint16_t)(offset + i), writable);
+  result.intVal = 1;
+  return true;
+}
+#endif
 
 static void loopLocalSources(uint32_t now) {
   static uint32_t lastLocal = 0;
@@ -532,6 +710,7 @@ static void processReadRegisters(uint8_t address, uint8_t function, const uint8_
 
   modbusAppendCrc(out, (size_t)3 + count * 2);
   sendFrame(address, out, (size_t)3 + count * 2 + 2);
+  emitSlaveRead(start, count, function);
 }
 
 static void processWriteSingleCoil(uint8_t address, uint8_t function, const uint8_t* frame, size_t len) {
@@ -610,6 +789,7 @@ static void processWriteSingleRegister(uint8_t address, uint8_t function, const 
   }
 
   sendFrame(address, frame, len);
+  emitSlaveWrite(index, 1, function);
 }
 
 static void processWriteMultipleRegisters(uint8_t address, uint8_t function, const uint8_t* frame, size_t len) {
@@ -635,8 +815,8 @@ static void processWriteMultipleRegisters(uint8_t address, uint8_t function, con
     return;
   }
 
-  // Validate the whole range before writing: never apply half of a slave value
-  // and never partially write a read-only system register.
+  // Validate the whole range before writing. A rejected range must not leave
+  // half of the registers updated.
   for (uint16_t i = 0; i < count; i++) {
     const uint16_t current = (uint16_t)(start + i);
     if (current < MODBUS_SLAVE_ADDR_START) {
@@ -649,30 +829,11 @@ static void processWriteMultipleRegisters(uint8_t address, uint8_t function, con
       continue;
     }
 
-    uint8_t offset = 0;
-    const ModbusMapSlave* entry = findMapSlave(current, offset);
-    if (!entry) {
+    uint16_t offset = 0;
+    if (!bankAddress(current, offset) || !bankWritable(offset)) {
       sendException(address, function, MODBUS_EX_ILLEGAL_ADDRESS);
       return;
     }
-    const bool full = start == entry->address && count == mapSlaveRegisters(*entry);
-    if (!full || !writableSlaveSource(entry->source)) {
-      sendException(address, function, MODBUS_EX_ILLEGAL_ADDRESS);
-      return;
-    }
-  }
-
-  uint8_t offset = 0;
-  const ModbusMapSlave* slaveEntry = findMapSlave(start, offset);
-  if (slaveEntry && start == slaveEntry->address && count == mapSlaveRegisters(*slaveEntry)) {
-    char text[16] = {0};
-    const ModbusPoint point = mapSlaveView(*slaveEntry);
-    const double value = modbusDecodeRegisters(point, frame + 7, count, text, sizeof(text));
-    writeSlaveValue(*slaveEntry, value, text[0] ? text : nullptr);
-    uint8_t out[8] = {address, function, frame[2], frame[3], frame[4], frame[5], 0, 0};
-    modbusAppendCrc(out, 6);
-    sendFrame(address, out, sizeof(out));
-    return;
   }
 
   for (uint16_t i = 0; i < count; i++) {
@@ -686,6 +847,7 @@ static void processWriteMultipleRegisters(uint8_t address, uint8_t function, con
   uint8_t out[8] = {address, function, frame[2], frame[3], frame[4], frame[5], 0, 0};
   modbusAppendCrc(out, 6);
   sendFrame(address, out, sizeof(out));
+  emitSlaveWrite(start, count, function);
 }
 
 static void processFrame(const uint8_t* frame, size_t len) {
@@ -872,6 +1034,11 @@ void setupModbus() {
   modbus.command = 0;
   setupRaw();
   registerMasterFunctions();
+#if VUESP_SCRIPT
+  bytecodeService.vm().registerFunction(9, slaveReadHandler);
+  bytecodeService.vm().registerFunction(10, slaveWriteHandler);
+  bytecodeService.vm().registerFunction(11, slaveWritableHandler);
+#endif
   applyConfig();
   resetMaster();
 }

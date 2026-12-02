@@ -288,7 +288,8 @@
     "sysRole": "Роль",
     "sysLastError": "Последняя ошибка",
     "sysRequests": "Запросы",
-    "sysErrors": "Ошибки"
+    "sysErrors": "Ошибки",
+    "bankHint": "Сырые регистры банка. Запись через Modbus включается в скрипте через slaveWritable()."
   },
   "scriptStudio": {
     "id": "Имя",

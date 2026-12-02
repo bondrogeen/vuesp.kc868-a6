@@ -55,12 +55,9 @@
 #define MODBUS_Q_ERROR 2
 #define MODBUS_Q_DISABLED 3
 
-// ModbusPoint.device marker: normal points use a device index (0..devices-1).
-#define MODBUS_DEVICE_SLAVE 0xFF  // slave export point: serves a variable
-
-// Dynamic slave register bank: 100..131. Unmapped addresses read as 0.
-#define MODBUS_SLAVE_ADDR_START 100
-#define MODBUS_SLAVE_REG_COUNT 32
+// Universal slave register bank. Addresses and size come from map.yaml.
+#define MODBUS_SLAVE_ADDR_START MODBUS_MAP_SLAVE_START
+#define MODBUS_SLAVE_REG_COUNT MODBUS_MAP_SLAVE_COUNT
 
 #define MODBUS_ENCODE_MAX_REGS 16
 

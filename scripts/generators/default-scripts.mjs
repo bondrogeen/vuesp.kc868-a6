@@ -2,6 +2,7 @@
 // Compiles scripts/defaults/*.js into the VSP1 pack embedded in the firmware.
 // Run: node scripts/generators/default-scripts.mjs [--check]
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,6 +11,14 @@ import { DEFAULT_MANIFEST } from '../../vue/src/lib/script/types.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const defaultsDir = path.join(root, 'scripts/defaults');
+const requireFromWeb = createRequire(new URL('../../vue/package.json', import.meta.url));
+let YAML;
+try {
+  YAML = requireFromWeb('yaml');
+} catch {
+  console.error('[default-scripts] missing "yaml" dependency; run: cd vue && npm install');
+  process.exit(1);
+}
 const outputPath = path.join(root, 'src/generated/defaultScripts.h');
 const check = process.argv.includes('--check');
 
@@ -40,32 +49,113 @@ const fail = (message) => {
   process.exit(1);
 };
 
-const files = readdirSync(defaultsDir)
-  .filter((name) => name.endsWith('.js'))
-  .sort();
+const readJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return undefined;
+  }
+};
 
-if (files.length > PACK_MAX_ENTRIES) {
-  fail(`too many scripts: ${files.length}, max ${PACK_MAX_ENTRIES}`);
+const resolved = readJson(path.join(root, 'config/project.resolved.json')) ?? {};
+const enabledModules = Array.isArray(resolved.enabledModules) ? resolved.enabledModules : [];
+
+const constants = [];
+const constantNames = new Set();
+const addConstants = (data) => {
+  if (!data || typeof data !== 'object' || !data.items || typeof data.items !== 'object') return;
+  for (const [name, item] of Object.entries(data.items)) {
+    if (!item || typeof item !== 'object') continue;
+    if (constantNames.has(name)) fail(`duplicate script constant: ${name}`);
+    constantNames.add(name);
+    const value = item.value;
+    const type =
+      typeof value === 'boolean'
+        ? 'bool'
+        : typeof value === 'string'
+          ? 'string'
+          : Number.isInteger(value)
+            ? 'int'
+            : 'float';
+    constants.push({ name, type, value, result: item.result });
+  }
+};
+
+addConstants(readJson(path.join(root, 'vue/json/constants.json')));
+for (const id of enabledModules) {
+  addConstants(readJson(path.join(root, 'config/modules', id, 'constants.json')));
 }
 
-const scripts = files.map((file) => {
-  const name = path.basename(file, '.js');
-  if (!/^[a-z_][a-z0-9_-]{0,14}$/.test(name)) {
-    fail(`${file}: name must be 1–15 chars: a-z, 0-9, _ or -`);
-  }
+const manifest = { ...DEFAULT_MANIFEST, constants };
 
-  const source = readFileSync(path.join(defaultsDir, file), 'utf8');
-  const result = compile(source, { manifest: DEFAULT_MANIFEST });
+const sources = [];
+for (const file of readdirSync(defaultsDir).filter((name) => name.endsWith('.js')).sort()) {
+  sources.push({
+    file,
+    name: path.basename(file, '.js'),
+    source: readFileSync(path.join(defaultsDir, file), 'utf8'),
+  });
+}
+
+for (const id of enabledModules) {
+  const dir = path.join(root, 'config/modules', id, 'examples');
+  const manifestPath = path.join(dir, 'manifest.yaml');
+  if (!existsSync(manifestPath)) continue;
+  let parsed;
+  try {
+    parsed = YAML.parse(readFileSync(manifestPath, 'utf8')) ?? {};
+  } catch (error) {
+    fail(`config/modules/${id}/examples/manifest.yaml: ${error.message}`);
+    continue;
+  }
+  const entries = Array.isArray(parsed.examples) ? parsed.examples : [];
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') {
+      fail(`config/modules/${id}/examples/manifest.yaml: expected object`);
+      continue;
+    }
+    if (entry.default === false) continue;
+    const file = typeof entry.file === 'string' ? entry.file : '';
+    if (!file.endsWith('.js') || file.includes('..')) {
+      fail(`config/modules/${id}/examples/manifest.yaml: invalid file "${file}"`);
+      continue;
+    }
+    const sourcePath = path.join(dir, file);
+    if (!existsSync(sourcePath)) {
+      fail(`config/modules/${id}/examples/${file}: file not found`);
+      continue;
+    }
+    sources.push({
+      file: `config/modules/${id}/examples/${file}`,
+      name: typeof entry.name === 'string' && entry.name ? entry.name : path.basename(file, '.js'),
+      source: readFileSync(sourcePath, 'utf8'),
+    });
+  }
+}
+
+if (sources.length > PACK_MAX_ENTRIES) {
+  fail(`too many scripts: ${sources.length}, max ${PACK_MAX_ENTRIES}`);
+}
+
+const seenNames = new Set();
+const scripts = sources.map((entry) => {
+  if (!/^[a-z_][a-z0-9_-]{0,14}$/.test(entry.name)) {
+    fail(`${entry.file}: name must be 1–15 chars: a-z, 0-9, _ or -`);
+  }
+  if (seenNames.has(entry.name)) fail(`duplicate script name: ${entry.name}`);
+  seenNames.add(entry.name);
+
+  const result = compile(entry.source, { manifest });
   if (!result.ok || !result.bytecode) {
     for (const error of result.errors) {
-      console.error(`${file}:${error.pos.line}:${error.pos.column} ${error.code}: ${error.message}`);
+      console.error(`${entry.file}:${error.pos.line}:${error.pos.column} ${error.code}: ${error.message}`);
     }
     process.exit(1);
   }
   if (result.bytecode.length > PACK_MAX_CODE) {
-    fail(`${file}: ${result.bytecode.length} bytes, max ${PACK_MAX_CODE}`);
+    fail(`${entry.file}: ${result.bytecode.length} bytes, max ${PACK_MAX_CODE}`);
   }
-  return { name, code: Buffer.from(result.bytecode) };
+  return { name: entry.name, code: Buffer.from(result.bytecode) };
 });
 
 const tocSize = scripts.length * PACK_ENTRY_SIZE;

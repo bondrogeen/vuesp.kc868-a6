@@ -32,3 +32,49 @@ web:
     - modbus
   locales:
     - modbus
+
+script:
+  events:
+    - id: 5
+      name: modbus
+      args: []
+      description: Modbus event
+    - id: 20
+      name: modbus_slave_read
+      args: [address, count, fc]
+      description: slave bank read
+    - id: 21
+      name: modbus_slave_write
+      args: [address, count, fc]
+      description: slave bank write
+  functions:
+    - id: 4
+      name: var
+      minArgs: 1
+      maxArgs: 2
+      ret: float
+      description: Modbus variable
+    - id: 5
+      name: modbus
+      minArgs: 2
+      maxArgs: 3
+      ret: float
+      description: Modbus operation
+    - id: 9
+      name: slaveRead
+      minArgs: 2
+      maxArgs: 3
+      ret: any
+      description: read slave bank value
+    - id: 10
+      name: slaveWrite
+      minArgs: 3
+      maxArgs: 4
+      ret: int
+      description: write slave bank value
+    - id: 11
+      name: slaveWritable
+      minArgs: 2
+      maxArgs: 3
+      ret: int
+      description: allow slave bank writes

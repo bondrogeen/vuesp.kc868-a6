@@ -7,7 +7,7 @@ export const VUESP_CONFIG = {
     "name": "vuesp.kc868-a6",
     "board": "esp32",
     "buildProfile": "standard",
-    "firmwareVersion": "6.1.0",
+    "firmwareVersion": "6.2.0",
     "deviceName": "vuesp.kc868-a6"
   },
   "features": {
@@ -167,14 +167,6 @@ export const VUESP_CONFIG = {
         "requires": null
       },
       {
-        "id": 5,
-        "name": "modbus",
-        "args": [],
-        "params": 0,
-        "description": "Modbus event",
-        "requires": "modbus"
-      },
-      {
         "id": 6,
         "name": "time",
         "args": [
@@ -220,15 +212,35 @@ export const VUESP_CONFIG = {
         "requires": null
       },
       {
-        "id": 10,
-        "name": "udp",
+        "id": 5,
+        "name": "modbus",
+        "args": [],
+        "params": 0,
+        "description": "Modbus event",
+        "requires": null
+      },
+      {
+        "id": 20,
+        "name": "modbus_slave_read",
         "args": [
-          "peer",
-          "type",
-          "size"
+          "address",
+          "count",
+          "fc"
         ],
         "params": 3,
-        "description": "UDP packet",
+        "description": "slave bank read",
+        "requires": null
+      },
+      {
+        "id": 21,
+        "name": "modbus_slave_write",
+        "args": [
+          "address",
+          "count",
+          "fc"
+        ],
+        "params": 3,
+        "description": "slave bank write",
         "requires": null
       }
     ],
@@ -279,24 +291,6 @@ export const VUESP_CONFIG = {
         "requires": null
       },
       {
-        "id": 4,
-        "name": "var",
-        "minArgs": 1,
-        "maxArgs": 2,
-        "ret": "float",
-        "description": "Modbus variable",
-        "requires": "modbus"
-      },
-      {
-        "id": 5,
-        "name": "modbus",
-        "minArgs": 2,
-        "maxArgs": 3,
-        "ret": "float",
-        "description": "Modbus operation",
-        "requires": "modbus"
-      },
-      {
         "id": 14,
         "name": "ds",
         "minArgs": 1,
@@ -312,6 +306,51 @@ export const VUESP_CONFIG = {
         "maxArgs": 0,
         "ret": "uint",
         "description": "Dallas sensor count",
+        "requires": null
+      },
+      {
+        "id": 4,
+        "name": "var",
+        "minArgs": 1,
+        "maxArgs": 2,
+        "ret": "float",
+        "description": "Modbus variable",
+        "requires": null
+      },
+      {
+        "id": 5,
+        "name": "modbus",
+        "minArgs": 2,
+        "maxArgs": 3,
+        "ret": "float",
+        "description": "Modbus operation",
+        "requires": null
+      },
+      {
+        "id": 9,
+        "name": "slaveRead",
+        "minArgs": 2,
+        "maxArgs": 3,
+        "ret": "any",
+        "description": "read slave bank value",
+        "requires": null
+      },
+      {
+        "id": 10,
+        "name": "slaveWrite",
+        "minArgs": 3,
+        "maxArgs": 4,
+        "ret": "int",
+        "description": "write slave bank value",
+        "requires": null
+      },
+      {
+        "id": 11,
+        "name": "slaveWritable",
+        "minArgs": 2,
+        "maxArgs": 3,
+        "ret": "int",
+        "description": "allow slave bank writes",
         "requires": null
       }
     ]

@@ -9,8 +9,8 @@
 //   node scripts/generators/script-manifest.mjs
 //   node scripts/generators/script-manifest.mjs --check
 //
-// The web UI is a superset of all firmware builds, so Modbus entries are always
-// included here. At runtime /vm/capabilities remains authoritative for a device.
+// The generated header already reflects the project's feature flags (for example
+// VUESP_MODBUS), so the web manifest matches the current build.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,7 +32,7 @@ const quote = (value) =>
     .replace(/\r/g, '\\r')}'`;
 
 try {
-  execFileSync('g++', ['-std=c++11', '-DVUESP_MODBUS=1', '-o', binary, generator], {
+  execFileSync('g++', ['-std=c++11', '-o', binary, generator], {
     stdio: 'pipe',
   });
   const manifest = JSON.parse(execFileSync(binary, { encoding: 'utf8' }));

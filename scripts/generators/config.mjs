@@ -349,6 +349,22 @@ for (const id of FEATURES) {
   }
 }
 
+for (const id of FEATURES) {
+  if (!features[id]) continue;
+  const module = MODULES[id];
+  const script = module.script ?? {};
+  const hasScript = Boolean(
+    (Array.isArray(script.events) && script.events.length > 0) ||
+      (Array.isArray(script.functions) && script.functions.length > 0) ||
+      existsSync(join(root, 'config/modules', id, 'constants.json')) ||
+      existsSync(join(root, 'config/modules', id, 'suggestions.json')),
+  );
+  const hasExamples = existsSync(join(root, 'config/modules', id, 'examples'));
+  if (hasScript && !hasExamples) {
+    console.warn(`[config] warning: module "${id}" exposes script features but has no examples`);
+  }
+}
+
 const rawNetwork = config.network ?? {};
 const rawWifi = rawNetwork.wifi ?? {};
 const rawEthernet = rawNetwork.ethernet ?? {};
@@ -497,7 +513,11 @@ if (scriptLimits.varPoolBytes % 8 !== 0) {
   fail('script.varPoolBytes: must be a multiple of 8');
 }
 
-const rawEvents = Array.isArray(rawScript.events) ? rawScript.events : [];
+const moduleScripts = FEATURES.filter((id) => features[id]).map((id) => MODULES[id]?.script ?? {});
+const moduleEvents = moduleScripts.flatMap((script) => (Array.isArray(script.events) ? script.events : []));
+const moduleFunctions = moduleScripts.flatMap((script) => (Array.isArray(script.functions) ? script.functions : []));
+
+const rawEvents = [...(Array.isArray(rawScript.events) ? rawScript.events : []), ...moduleEvents];
 const events = rawEvents.map((event, index) => {
   const label = `script.events[${index}]`;
   if (!event || typeof event !== 'object') {
@@ -527,7 +547,7 @@ const events = rawEvents.map((event, index) => {
 unique(events, 'id', 'script.events');
 unique(events, 'name', 'script.events');
 
-const rawFunctions = Array.isArray(rawScript.functions) ? rawScript.functions : [];
+const rawFunctions = [...(Array.isArray(rawScript.functions) ? rawScript.functions : []), ...moduleFunctions];
 const functions = rawFunctions.map((fn, index) => {
   const label = `script.functions[${index}]`;
   if (!fn || typeof fn !== 'object') {

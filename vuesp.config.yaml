@@ -10,7 +10,7 @@ project:
   board: esp32
   buildProfile: standard
   # firmwareVersion/deviceName feed the generated [common] section and build flags.
-  firmwareVersion: "6.1.0"
+  firmwareVersion: "6.2.0"
   deviceName: "vuesp.kc868-a6"
 
 features:
@@ -105,11 +105,6 @@ script:
       name: btn_r
       args: [gpio, value]
       description: button hold repeat
-    - id: 5
-      name: modbus
-      args: []
-      description: Modbus event
-      requires: modbus
     - id: 6
       name: time
       args: [hours, minutes]
@@ -126,10 +121,6 @@ script:
       name: port_r
       args: [gpio, value]
       description: input hold repeat
-    - id: 10
-      name: udp
-      args: [peer, type, size]
-      description: UDP packet
   functions:
     - id: 6
       name: input
@@ -161,20 +152,6 @@ script:
       maxArgs: 1
       ret: any
       description: read UDP payload
-    - id: 4
-      name: var
-      minArgs: 1
-      maxArgs: 2
-      ret: float
-      description: Modbus variable
-      requires: modbus
-    - id: 5
-      name: modbus
-      minArgs: 2
-      maxArgs: 3
-      ret: float
-      description: Modbus operation
-      requires: modbus
     - id: 14
       name: ds
       minArgs: 1

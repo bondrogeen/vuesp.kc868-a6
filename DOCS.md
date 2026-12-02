@@ -2,7 +2,7 @@
 
 ![Плата KC868-A6](github/images/kc868-a6/board.svg)
 
-**Коротко:** `vuesp.kc868-a6` — прошивка Vuesp **6.1.0** (шаблон **6.5.1**) для платы **KinCony KC868-A6** на ESP32. Шесть оптоизолированных входов и шесть реле подключены через PCF8574 по I2C, часы реального времени DS3231 хранят дату и время, плюс 4 ADC и 2 DAC на свободных GPIO. Web UI — **6.2.0** на шаблоне **6.5.1**. RS485 используется для Modbus RTU slave/master.
+**Коротко:** `vuesp.kc868-a6` — прошивка Vuesp **6.2.0** (шаблон **6.6.0**) для платы **KinCony KC868-A6** на ESP32. Шесть оптоизолированных входов и шесть реле подключены через PCF8574 по I2C, часы реального времени DS3231 хранят дату и время, плюс 4 ADC и 2 DAC на свободных GPIO. Web UI — **6.3.0** на шаблоне **6.6.0**. RS485 используется для Modbus RTU slave/master.
 
 ## Что это за устройство
 
@@ -264,33 +264,84 @@ RS485: **TX GPIO27**, **RX GPIO14**, MAX13487EESA с автоматически�
 | Holding / Input | `19–20` | Unix time RTC, младшее/старшее слово |
 | Holding / Input | `21` | сырые входы PCF8574 |
 | Holding / Input | `22` | сырые выходы PCF8574 |
-| Holding / Input | `100–131` | статические slave-значения из `map.yaml` |
+| Holding / Input | `100–131` | универсальный банк сырых регистров для скрипта |
 
 Функции: `01`, `02`, `03`, `04`, `05`, `06`, `0F`, `10`. Coils пишут реле; holding `6–7` пишут DAC (FC `06`/`10`). Broadcast-адрес `0`: запись применяется, ответа нет.
 
-### Slave: карта из `config/modbus/map.yaml`
+### Slave: универсальный банк `100–131`
 
-Фиксированная карта и статические slave-значения описаны в `config/modbus/map.yaml`. Генератор `scripts/generators/modbus-map.mjs` собирает из него `src/generated/modbusMap.h` для прошивки и `vue/src/generated/modbusMap.json` для web UI; артефакты коммитятся.
-
-Секция `hardware` задаёт роль, пины, coils/discretes, ADC/DAC и system-регистры. Платовые операции (PCF8574, реле, DAC) вынесены в `src/device/modbusBoard.cpp` через hooks `modbusBoardReadInput`, `modbusBoardReadOutput`, `modbusBoardWriteOutput`, `modbusBoardRead*Raw`, `modbusBoardWriteAnalog`.
-
-Секция `slave` описывает статические значения на адресах `100–131`:
+В `config/modbus/map.yaml` задаются только границы банка:
 
 ```yaml
 slave:
-  - address: 100
-    name: Датчик
-    type: u16
-    decimals: 1
-    source: port
-    index: 34
+  start: 100
+  count: 32
 ```
 
-`source` — `input`, `output`, `inputMask`, `outputMask`, `adc`, `dac`, `port`, `var`; `index` — номер входа/выхода, индекс ADC/DAC или GPIO для `port`; `var` — id переменной для `source: var`. Запись разрешена для `output`, `port`, `dac`, `var`. Slave-карта статическая: UI показывает её только для чтения, менять нужно `map.yaml` и пересобирать проект.
+В памяти лежат сырые 16-битные регистры. Тип значения выбирает скрипт, а не карта. Это позволяет одной и той же ячейке сегодня быть `u16`, завтра `f32`, а послезавтра строкой — но клиент Modbus должен знать, как он читает эти регистры.
 
-**Register map** показывает hardware-строки, system-регистры и статические slave-значения. Клик по строке открывает детали: тип, число регистров, hex-регистры текущего значения, готовый read-кадр с CRC и пример ответа. Кадр копируется одной hex-строкой.
+По умолчанию весь банк **read-only** для Modbus. Запись включается скриптом:
 
-> Runtime master-профиль (устройства, точки, переменные) по-прежнему редактируется на странице Modbus; slave-карта из профиля больше не берётся.
+```js
+slaveWritable(116, 16);        // разрешить запись 116–131
+slaveWritable(120, 4, false);  // запретить обратно
+```
+
+Скрипт пишет в банк независимо от маски; маска ограничивает только внешние Modbus-записи.
+
+Функции:
+
+```js
+slaveRead(address, type, count?)
+slaveWrite(address, type, value, count?)
+```
+
+Типы задаются числами через `DEF_MB_*`:
+
+- `DEF_MB_U16`, `DEF_MB_S16` — 1 регистр;
+- `DEF_MB_U32`, `DEF_MB_S32`, `DEF_MB_F32` — 2 регистра;
+- `DEF_MB_BOOL` — 1 регистр;
+- `DEF_MB_STR`, `DEF_MB_RAW` — явный `count`.
+
+Примеры:
+
+```js
+// 100..115 read-only; 116..131 writable by Modbus.
+slaveWritable(116, 16);
+
+$u0 = 0;
+on('time', () => {
+  $u0 = $u0 + 1;
+  slaveWrite(100, DEF_MB_U16, $u0);
+  log('slave bank', 100, $u0);
+});
+
+on('modbus_slave_read', (address, count, fc) => {
+  log('modbus read', address, count, fc);
+});
+
+on('modbus_slave_write', (address, count, fc) => {
+  log('modbus write', address, count, fc);
+});
+```
+
+События приходят на каждое чтение/запись банка:
+
+```js
+on('modbus_slave_read', (address, count, fc) => {
+  // можно обновить значение к следующему чтению
+});
+
+on('modbus_slave_write', (address, count, fc) => {
+  if (address === 116) setPort(5, slaveRead(116, DEF_MB_U16));
+});
+```
+
+`modbus_slave_read` приходит после ответа, `modbus_slave_write` — после успешной записи и ACK. Запись в read-only ячейку возвращает Modbus exception `0x02` и событие не вызывает.
+
+**Register map** показывает hardware-строки, system-регистры и банк `100–131`. Клик по строке открывает детали: число регистров, готовый read-кадр с CRC и пример ответа.
+
+> Runtime master-профиль (устройства, точки, переменные) по-прежнему редактируется на странице Modbus; slave-банк от него не зависит. Старые slave-точки из профиля (`device = 0xFF`) больше не поддерживаются.
 
 ### Master
 

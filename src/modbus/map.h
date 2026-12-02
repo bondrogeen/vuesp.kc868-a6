@@ -74,16 +74,17 @@ struct ModbusMapSystem {
   const char* label;
 };
 
-struct ModbusMapSlave {
-  uint16_t address;
-  uint8_t type;
-  uint8_t registers;
-  uint8_t decimals;
-  uint8_t source;
-  uint8_t index;
-  const char* var;
-  const char* name;
-  const char* unit;
+// Script-side value types for the universal slave bank. Values must match
+// DEF_MB_* in vue/json/constants.json.
+enum ModbusSlaveType : uint8_t {
+  MODBUS_SLAVE_TYPE_U16 = 0,
+  MODBUS_SLAVE_TYPE_S16 = 1,
+  MODBUS_SLAVE_TYPE_U32 = 2,
+  MODBUS_SLAVE_TYPE_S32 = 3,
+  MODBUS_SLAVE_TYPE_F32 = 4,
+  MODBUS_SLAVE_TYPE_BOOL = 5,
+  MODBUS_SLAVE_TYPE_STR = 6,
+  MODBUS_SLAVE_TYPE_RAW = 7,
 };
 
 #endif

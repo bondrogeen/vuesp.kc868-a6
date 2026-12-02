@@ -20,7 +20,7 @@
     "rtc"
   ],
   "firmware": {
-    "version": "6.1.0",
+    "version": "6.2.0",
     "board": "esp32"
   },
   "links": {
@@ -32,7 +32,7 @@
   "template": {
     "source": "github:bondrogeen/vuesp",
     "ref": "master",
-    "commit": "e6d0df1fea59145a1a6eb3efb03bacf9cd771bb3"
+    "commit": "01947642e6450584533c989e9be63d2866f0edbc"
   },
   "ownerVerify": "vuesp-verify-37ac4e0bdd8794d4adf35eae10dd8299"
 }

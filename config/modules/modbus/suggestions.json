@@ -1,0 +1,23 @@
+[
+  {
+    "label": "slaveRead",
+    "type": "func",
+    "insert": "slaveRead(${0}, ${1})",
+    "detail": "slaveRead(address, type, count?) => any",
+    "description": "Read slave bank value."
+  },
+  {
+    "label": "slaveWrite",
+    "type": "func",
+    "insert": "slaveWrite(${0}, ${1}, ${2})",
+    "detail": "slaveWrite(address, type, value, count?) => int",
+    "description": "Write slave bank value."
+  },
+  {
+    "label": "slaveWritable",
+    "type": "func",
+    "insert": "slaveWritable(${0}, ${1})",
+    "detail": "slaveWritable(start, count, enabled?) => int",
+    "description": "Allow Modbus writes to bank."
+  }
+]

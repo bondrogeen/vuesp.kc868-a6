@@ -52,7 +52,4 @@ static const ModbusMapSystem kModbusMapSystem[] = {
 };
 static const uint8_t kModbusMapSystemCount = 15;
 
-static const ModbusMapSlave kModbusMapSlave[1] = {{0}};
-static const uint8_t kModbusMapSlaveCount = 0;
-
 #endif
