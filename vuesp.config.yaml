@@ -121,6 +121,10 @@ script:
       name: port_r
       args: [gpio, value]
       description: input hold repeat
+    - id: 10
+      name: udp
+      args: [peer, type, size]
+      description: UDP packet
   functions:
     - id: 6
       name: input

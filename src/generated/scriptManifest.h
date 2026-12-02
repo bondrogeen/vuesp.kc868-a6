@@ -53,6 +53,7 @@ static const vuesp::bytecode::EventSpec kScriptEvents[] = {
     {7, "port_c", 3, "gpio,value,count", "input click"},
     {8, "port_l", 2, "gpio,value", "input long press"},
     {9, "port_r", 2, "gpio,value", "input hold repeat"},
+    {10, "udp", 3, "peer,type,size", "UDP packet"},
     {20, "modbus_read", 3, "address,count,fc", "bank read / master poll update"},
     {21, "modbus_write", 3, "address,count,fc", "bank write / master write ack"},
     {22, "modbus_error", 2, "address,error", "master poll or write failure"},

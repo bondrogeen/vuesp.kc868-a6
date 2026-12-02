@@ -212,6 +212,18 @@ export const VUESP_CONFIG = {
         "requires": null
       },
       {
+        "id": 10,
+        "name": "udp",
+        "args": [
+          "peer",
+          "type",
+          "size"
+        ],
+        "params": 3,
+        "description": "UDP packet",
+        "requires": null
+      },
+      {
         "id": 20,
         "name": "modbus_read",
         "args": [
