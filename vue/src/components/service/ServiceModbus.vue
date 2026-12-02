@@ -27,24 +27,10 @@
       @address="onAddress"
       @pin="onPin"
     >
-      <div v-if="form.role === 1" class="flex flex-wrap items-center gap-2 border-b border-gray-light-10/70 bg-gray-dark-40/[0.03] px-3 py-2 dark:border-white/10 dark:bg-black/20">
-        <div class="flex h-8 items-center gap-1 rounded-md ring-1 ring-inset ring-gray-light-10/70 dark:ring-white/10">
-          <VButton size="sm" :variant="tab === 'profile' ? 'soft' : 'ghost'" :color="tab === 'profile' ? 'blue' : 'gray'" @click="tab = 'profile'">
-            {{ $t('modbus.profile') }}
-          </VButton>
-          <VButton size="sm" :variant="tab === 'map' ? 'soft' : 'ghost'" :color="tab === 'map' ? 'blue' : 'gray'" @click="tab = 'map'">
-            {{ $t('modbus.map') }}
-          </VButton>
-        </div>
-      </div>
-
-      <div v-if="form.role === 2 || tab === 'profile'" class="p-3 sm:p-4">
+      <div v-if="form.role === 2" class="p-3 sm:p-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="truncate font-mono text-[11px] text-gray-dark-25 dark:text-gray-light-10">
-            <template v-if="form.role === 2">
-              {{ $t('modbus.devices') }} {{ draft.deviceCount }}/{{ MODBUS.DEVICES_MAX }} · {{ $t('modbus.points') }} {{ draft.pointCount }}/{{ MODBUS.POINTS_MAX }} · {{ $t('modbus.vars') }} {{ draft.varCount }}/{{ MODBUS.VARS_MAX }}
-            </template>
-            <template v-else>{{ $t('modbus.registers') }} {{ modbusMap.slave.count }}/{{ modbusMap.slave.count }}</template>
+            {{ $t('modbus.devices') }} {{ draft.deviceCount }}/{{ MODBUS.DEVICES_MAX }} · {{ $t('modbus.points') }} {{ draft.pointCount }}/{{ MODBUS.POINTS_MAX }}
           </span>
           <ModbusProfileToolbar
             :is-dirty="profileDirty"
@@ -60,45 +46,34 @@
           />
         </div>
 
-        <template v-if="form.role === 2">
-          <ModbusDeviceList
-            :items="deviceViews"
-            :count-label="`${draft.deviceCount}/${MODBUS.DEVICES_MAX}`"
-            :can-add="draft.deviceCount < MODBUS.DEVICES_MAX"
-            :is-disabled="profileLoading || profileSending !== null"
-            @add="openDevice()"
-            @edit="openDevice"
-            @remove="askRemoveDevice"
-          />
-          <ModbusPointList
-            :items="masterPointViews"
-            :count-label="`${masterPointEntries.length} · ${draft.pointCount}/${MODBUS.POINTS_MAX}`"
-            :can-add="draft.pointCount < MODBUS.POINTS_MAX"
-            :is-disabled="profileLoading || profileSending !== null"
-            @add="openPoint()"
-            @edit="openPoint"
-            @remove="askRemovePoint"
-            @write="writePoint"
-            @update:write-value="onWriteDraft"
-          />
-          <ModbusVarList
-            :items="varViews"
-            :count-label="`${draft.varCount}/${MODBUS.VARS_MAX}`"
-            :can-add="draft.varCount < MODBUS.VARS_MAX"
-            :is-disabled="profileLoading || profileSending !== null"
-            @add="openVar()"
-            @edit="openVar"
-            @remove="askRemoveVar"
-          />
-        </template>
-
-        <div v-if="form.role === 1" class="rounded-md border border-gray-light-10/70 bg-gray-dark-40/[0.03] p-3 text-sm dark:border-white/10 dark:bg-black/20">
-          <div class="font-medium text-gray-dark-30 dark:text-white/90">Slave bank {{ modbusMap.slave.start }}–{{ modbusMap.slave.start + modbusMap.slave.count - 1 }}</div>
-          <div class="mt-1 text-xs text-gray-dark-25 dark:text-gray-light-10">{{ $t('modbus.bankHint') }}</div>
-        </div>
+        <ModbusDeviceList
+          :items="deviceViews"
+          :count-label="`${draft.deviceCount}/${MODBUS.DEVICES_MAX}`"
+          :can-add="draft.deviceCount < MODBUS.DEVICES_MAX"
+          :is-disabled="profileLoading || profileSending !== null"
+          @add="openDevice()"
+          @edit="openDevice"
+          @remove="askRemoveDevice"
+        />
+        <ModbusPointList
+          :items="masterPointViews"
+          :count-label="`${masterPointEntries.length} · ${draft.pointCount}/${MODBUS.POINTS_MAX}`"
+          :can-add="draft.pointCount < MODBUS.POINTS_MAX"
+          :is-disabled="profileLoading || profileSending !== null"
+          @add="openPoint()"
+          @edit="openPoint"
+          @remove="askRemovePoint"
+          @write="writePoint"
+          @update:write-value="onWriteDraft"
+        />
       </div>
 
-      <div v-else-if="tab === 'map' && form.role === 1" class="p-3 sm:p-4">
+      <div v-else-if="form.role === 1" class="space-y-3 p-3 sm:p-4">
+        <div class="rounded-md border border-gray-light-10/70 bg-gray-dark-40/[0.03] p-3 text-sm dark:border-white/10 dark:bg-black/20">
+          <div class="font-medium text-gray-dark-30 dark:text-white/90">Bank {{ modbusMap.bank.start }}–{{ modbusMap.bank.start + modbusMap.bank.count - 1 }}</div>
+          <div class="mt-1 text-xs text-gray-dark-25 dark:text-gray-light-10">{{ $t('modbus.bankHint') }}</div>
+        </div>
+
         <ModbusMapTable
           :headers="mapHeaders"
           :items="mapItems"
@@ -122,13 +97,15 @@
 
     <ModbusPointDialog
       v-if="pointEdit !== null"
-      v-model="pointForm"
+      :model-value="pointForm"
+      @update:model-value="(value) => Object.assign(pointForm, value)"
       :title="pointEdit < 0 ? $t('modbus.addPoint') : $t('modbus.editPoint')"
       :errors="pointErrors"
       :device-items="pointDeviceItems"
       :fc-items="fcItems"
       :type-items="typeItems"
-      :var-items="masterVarItems"
+      :local-min="modbusMap.bank.start"
+      :local-max="modbusMap.bank.start + modbusMap.bank.count - 1"
       :point-tabs="pointTabs"
       :point-tab="pointTab"
       :test-auto-crc="testAutoCrc"
@@ -154,32 +131,20 @@
       @test="onPointTest"
     />
 
-    <ModbusVarDialog
-      v-if="varEdit !== null"
-      v-model="varForm"
-      :title="varEdit < 0 ? $t('modbus.addVar') : $t('modbus.editVar')"
-      :errors="varErrors"
-      :type-items="typeItems"
-      :point-items="varPointItems"
-      @save="saveVar"
-      @close="varEdit = null"
-      @update:type="onVarType"
-    />
-
     <ModbusDeleteDialog v-if="deleteTarget" :hint="deleteHint" @confirm="confirmDelete" @close="deleteTarget = null" />
   </div>
 </template>
 
 <script setup lang="ts">
-import type { IListItem, IModbus, IModbusDevice, IModbusPoint, IModbusProfile, IModbusRaw, IModbusVar, TMessage } from '@/types';
+import type { IListItem, IModbus, IModbusDevice, IModbusPoint, IModbusProfile, IModbusRaw, TMessage } from '@/types';
 import type { TCommand } from '@/generated/protocol';
-import type { IMapDetails, IMapItem, IModbusDeviceView, IModbusPointView, IModbusVarView } from 'vuesp-components/components';
+import type { IMapDetails, IMapItem, IModbusDeviceView, IModbusPointModel, IModbusPointView } from 'vuesp-components/components';
 
 import { useMediaQuery } from '@vueuse/core';
 
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue';
 
-import { buildReadFrame, buildReadResponse, encodePointValue, formatHex } from '@/utils/modbusFrame';
+import { buildReadFrame, formatHex } from '@/utils/modbusFrame';
 import { KEY } from '@/utils/const';
 import { CMD, MODBUS } from '@/generated/protocol';
 import { struct } from '@/assets/js/';
@@ -198,9 +163,6 @@ import {
   ModbusPointDialog,
   ModbusPointList,
   ModbusProfileToolbar,
-  ModbusVarDialog,
-  ModbusVarList,
-  VButton,
 } from 'vuesp-components/components';
 
 interface IDeviceForm {
@@ -213,35 +175,8 @@ interface IDeviceForm {
   retries: number;
 }
 
-interface IPointForm {
-  device: number;
-  id: string;
-  name: string;
-  fc: number;
-  address: number;
-  type: number;
-  flags: number;
-  registers: number;
-  decimals: number;
-  scale: number;
-  offset: number;
-  unit: string;
-  var: number;
-}
-
-interface IVarForm {
-  id: string;
-  name: string;
-  type: number;
-  flags: number;
-  unit: string;
-  decimals: number;
-  point: number;
-  source: string;
-}
-
 type TProfileAction = 'apply' | 'save';
-type TDeleteKind = 'device' | 'point' | 'var';
+type TDeleteKind = 'device' | 'point';
 
 interface IDeleteTarget {
   kind: TDeleteKind;
@@ -366,12 +301,12 @@ const fixedMapItems = computed<IMapItem[]>(() => {
     })),
   );
 
-  const bank = modbusMap.slave;
+  const bank = modbusMap.bank;
   items.push({
-    key: 'slave-bank',
+    key: 'bank',
     type: 'Holding',
     address: bank.count > 1 ? `${bank.start}–${bank.start + bank.count - 1}` : `${bank.start}`,
-    target: `Slave bank (${bank.start}–${bank.start + bank.count - 1})`,
+    target: `Bank (${bank.start}–${bank.start + bank.count - 1})`,
     fc: 3,
     start: bank.start,
     count: bank.count,
@@ -387,7 +322,6 @@ let timer: ReturnType<typeof setInterval> | null = null;
 const form = reactive({ role: 2, address: 1, baud: 9600, parity: 0, stopBits: 1, txPin: 27, rxPin: 14, dePin: -1 });
 const dirty = ref(false);
 const settingsOpen = ref(false);
-const tab = ref<'profile' | 'map'>('profile');
 let profileLoaded = false;
 let modbusLoaded = false;
 
@@ -406,11 +340,8 @@ const deviceEdit = ref<number | null>(null);
 const deviceForm = reactive<IDeviceForm>(emptyDevice(0));
 const deviceErrors = reactive<Record<string, string>>({});
 const pointEdit = ref<number | null>(null);
-const pointForm = reactive<IPointForm>(emptyPoint(0));
+const pointForm = reactive<IModbusPointModel>(emptyPoint(0));
 const pointErrors = reactive<Record<string, string>>({});
-const varEdit = ref<number | null>(null);
-const varForm = reactive<IVarForm>(emptyVar(0));
-const varErrors = reactive<Record<string, string>>({});
 
 const deleteTarget = ref<IDeleteTarget | null>(null);
 
@@ -430,7 +361,7 @@ function emptyDevice(index: number): IDeviceForm {
   return { id: `dev${index + 1}`, name: '', address: index + 1, enabled: 1, interval: 1000, timeout: 500, retries: 1 };
 }
 
-function emptyPoint(index: number): IPointForm {
+function emptyPoint(index: number): IModbusPointModel {
   return {
     device: 0,
     id: `p${index + 1}`,
@@ -444,12 +375,8 @@ function emptyPoint(index: number): IPointForm {
     scale: 1,
     offset: 0,
     unit: '',
-    var: NONE,
+    local: 0,
   };
-}
-
-function emptyVar(index: number): IVarForm {
-  return { id: `v${index + 1}`, name: '', type: TYPE_U16, flags: 0, unit: '', decimals: 0, point: index < MODBUS.POINTS_MAX ? index : NONE, source: '' };
 }
 
 function makeDevice(): IModbusDevice {
@@ -470,25 +397,19 @@ function makePoint(): IModbusPoint {
     scale: 1,
     offset: 0,
     unit: '',
-    var: NONE,
+    local: 0,
   };
-}
-
-function makeVar(): IModbusVar {
-  return { id: '', name: '', type: TYPE_U16, flags: 0, unit: '', decimals: 0, point: NONE, source: '' };
 }
 
 function emptyProfile(): IModbusProfile {
   return {
     command: 0,
-    version: 2,
+    version: 3,
     deviceCount: 0,
     pointCount: 0,
-    varCount: 0,
-    reserved: 0,
+    reserved: [0, 0],
     devices: Array.from({ length: MODBUS.DEVICES_MAX }, makeDevice),
     points: Array.from({ length: MODBUS.POINTS_MAX }, makePoint),
-    vars: Array.from({ length: MODBUS.VARS_MAX }, makeVar),
   };
 }
 
@@ -496,7 +417,6 @@ function normalizeProfile(value: IModbusProfile): IModbusProfile {
   const pick = <T extends object>(source: T | undefined, fallback: T): T => ({ ...fallback, ...(source ?? {}) });
   const devices = Array.from({ length: MODBUS.DEVICES_MAX }, (_, i) => pick(value.devices?.[i], makeDevice()));
   const points = Array.from({ length: MODBUS.POINTS_MAX }, (_, i) => pick(value.points?.[i], makePoint()));
-  const vars = Array.from({ length: MODBUS.VARS_MAX }, (_, i) => pick(value.vars?.[i], makeVar()));
 
   // Older profiles could carry a smaller count than the selected type needs.
   for (const point of points) {
@@ -505,14 +425,12 @@ function normalizeProfile(value: IModbusProfile): IModbusProfile {
 
   return {
     command: 0,
-    version: value.version || 2,
+    version: value.version || 3,
     deviceCount: Math.min(MODBUS.DEVICES_MAX, value.deviceCount || 0),
     pointCount: Math.min(MODBUS.POINTS_MAX, value.pointCount || 0),
-    varCount: Math.min(MODBUS.VARS_MAX, value.varCount || 0),
-    reserved: 0,
+    reserved: [0, 0],
     devices,
     points,
-    vars,
   };
 }
 
@@ -633,12 +551,6 @@ watch(
   },
   { immediate: true }
 );
-watch(
-  () => form.role,
-  (role) => {
-    if (role !== 1) tab.value = 'profile';
-  }
-);
 
 const roleName = computed(() => roles.find((role) => role.value === form.role)?.name ?? $t('modbus.off'));
 const baudName = computed(() => String(form.baud));
@@ -739,23 +651,12 @@ const masterPointViews = computed<IModbusPointView[]>(() =>
   masterPointEntries.value.map(({ point, index }) => ({
     index,
     title: point.name || point.id || `#${index + 1}`,
-    meta: `${deviceName(point.device)} · FC ${point.fc} · ${$t('modbus.address')} ${point.address} · ${typeName(point.type)} · ${point.var === NONE ? '—' : varName(point.var)}`,
+    meta: `${deviceName(point.device)} · FC ${point.fc} · ${$t('modbus.address')} ${point.address} · ${typeName(point.type)} · ${$t('modbus.local')} ${point.local}`,
     value: pointValue(point),
     quality: qualityName(liveOf(point)?.quality),
     qualityClass: qualityClass(liveOf(point)?.quality),
     isWritable: Boolean(point.flags & 4),
     writeValue: writeDrafts[index] ?? '',
-  })),
-);
-
-const varViews = computed<IModbusVarView[]>(() =>
-  draft.value.vars.slice(0, draft.value.varCount).map((variable, index) => ({
-    index,
-    title: variable.name || variable.id || `#${index + 1}`,
-    meta: `${variable.id} · ${typeName(variable.type)} · ${varSourceLabel(variable)} · vars.${variable.id}.value`,
-    value: varValue(variable, index),
-    quality: qualityName(main.value.modbus.vars[index]?.quality),
-    qualityClass: qualityClass(main.value.modbus.vars[index]?.quality),
   })),
 );
 
@@ -767,39 +668,12 @@ const pointName = (index: number) => {
   const point = draft.value.points[index];
   return point?.name || point?.id || `#${index + 1}`;
 };
-const varName = (index: number) => {
-  if (index === NONE || index < 0) return '—';
-  const variable = draft.value.vars[index];
-  return variable?.name || variable?.id || `#${index + 1}`;
-};
-
 const pointDeviceItems = computed<IListItem<number>[]>(() =>
   draft.value.devices.slice(0, draft.value.deviceCount).map((device, index) => ({
     name: device.name || device.id || `#${index + 1}`,
     value: index,
   }))
 );
-
-const pointVarItems = computed<IListItem<number>[]>(() => [
-  { name: '—', value: NONE },
-  ...draft.value.vars.slice(0, draft.value.varCount).map((variable, index) => ({
-    name: variable.name || variable.id || `#${index + 1}`,
-    value: index,
-  })),
-]);
-
-const masterVarItems = computed<IListItem<number>[]>(() => pointVarItems.value.filter(({ value }) => value === NONE || !draft.value.vars[value]?.source));
-
-const varPointItems = computed<IListItem<number>[]>(() => [
-  { name: '—', value: NONE },
-  ...draft.value.points
-    .slice(0, draft.value.pointCount)
-    .map((point, index) => ({ point, index }))
-    .map(({ point, index }) => ({
-      name: point.name || point.id || `#${index + 1}`,
-      value: index,
-    })),
-]);
 
 const profileErrors = computed<string[]>(() => {
   const errors: string[] = [];
@@ -832,31 +706,25 @@ const profileErrors = computed<string[]>(() => {
 
     if (point.device >= draft.value.deviceCount) errors.push(`${$t('modbus.point')} #${i + 1}: ${$t('modbus.device')}`);
     if (point.fc < 1 || point.fc > 4) errors.push(`${$t('modbus.point')} #${i + 1}: ${$t('modbus.fc')}`);
-    if (point.var !== NONE && point.var >= draft.value.varCount) errors.push(`${$t('modbus.point')} #${i + 1}: ${$t('modbus.variable')}`);
-    else if (point.var !== NONE && draft.value.vars[point.var]?.source) errors.push(`${$t('modbus.point')} #${i + 1}: ${$t('modbus.sourceVar')}`);
-
     if (point.address < 0 || point.address > 65535) errors.push(`${$t('modbus.point')} #${i + 1}: ${$t('modbus.address')}`);
+
+    const width = Math.max(1, point.registers || registersForType(point.type, 1));
+    const bankStart = modbusMap.bank.start;
+    const bankEnd = bankStart + modbusMap.bank.count;
+    if (point.local < bankStart || point.local + width > bankEnd) {
+      errors.push(`${$t('modbus.point')} #${i + 1}: ${$t('modbus.address')}`);
+    }
   }
 
-  const sourceVars = new Set<number>();
   for (let i = 0; i < draft.value.pointCount; i++) {
-    const point = draft.value.points[i];
-    if (!point || point.var === NONE) continue;
-    if (sourceVars.has(point.var)) errors.push(`${$t('modbus.vars')} #${point.var + 1}: ${$t('modbus.sourceVar')}`);
-    else sourceVars.add(point.var);
-  }
-
-  if (draft.value.varCount > MODBUS.VARS_MAX) errors.push($t('modbus.limitVars'));
-
-  ids.clear();
-  for (let i = 0; i < draft.value.varCount; i++) {
-    const variable = draft.value.vars[i];
-    if (!variable?.id) errors.push(`${$t('modbus.vars')} #${i + 1}: ${$t('modbus.id')}`);
-    else if (ids.has(variable.id)) errors.push(`${$t('modbus.duplicateId')}: ${variable.id}`);
-    else ids.add(variable.id);
-
-    if (variable && variable.point !== NONE && variable.point >= draft.value.pointCount) {
-      errors.push(`${$t('modbus.vars')} #${i + 1}: ${$t('modbus.point')}`);
+    const a = draft.value.points[i];
+    const widthA = Math.max(1, a.registers || registersForType(a.type, 1));
+    for (let j = i + 1; j < draft.value.pointCount; j++) {
+      const b = draft.value.points[j];
+      const widthB = Math.max(1, b.registers || registersForType(b.type, 1));
+      if (a.local < b.local + widthB && b.local < a.local + widthA) {
+        errors.push(`${$t('modbus.point')} #${i + 1}: ${$t('modbus.addressTaken')}`);
+      }
     }
   }
 
@@ -867,11 +735,9 @@ const profileValid = computed(() => profileErrors.value.length === 0);
 const profileErrorText = computed(() => profileError.value || profileErrors.value[0] || '');
 const deleteHint = computed(() => (deleteTarget.value ? $t('modbus.deleteHint', { name: deleteTarget.value.name }) : ''));
 
-const appliedVarCount = computed(() => main.value.modbus.varCount ?? 0);
-
 const liveOf = (point: IModbusPoint) => {
-  if (!point || point.var === NONE || point.var >= appliedVarCount.value) return undefined;
-  return main.value.modbus.vars[point.var];
+  if (!point) return undefined;
+  return main.value.vars[point.id];
 };
 
 const pointValue = (point: IModbusPoint) => {
@@ -882,15 +748,6 @@ const pointValue = (point: IModbusPoint) => {
 
   const value = Number(live.value).toFixed(point.decimals || 0);
   return point.unit ? `${value} ${point.unit}` : value;
-};
-
-const varValue = (variable: IModbusVar, index: number) => {
-  if (index >= appliedVarCount.value) return '—';
-  const live = main.value.modbus.vars[index];
-  if (!live || live.quality !== 0) return '—';
-  if (variable.type === TYPE_STRING) return live.text || '—';
-  const value = Number(live.value).toFixed(variable.decimals || 0);
-  return variable.unit ? `${value} ${variable.unit}` : value;
 };
 
 const qualityName = (quality?: number) => {
@@ -912,43 +769,8 @@ const mapDetails = ref<IMapDetails | null>(null);
 
 const countLabel = (fc: number) => (fc <= 2 ? 'bits' : $t('modbus.registers'));
 
-const formatNote = (point: IModbusPoint) => {
-  const parts = [typeName(point.type)];
-  if (point.flags & 2) parts.push($t('modbus.byteLittle'));
-  if (point.flags & 1) parts.push($t('modbus.wordLittle'));
-  if (point.scale !== 1) parts.push(`${$t('modbus.scale')} ${point.scale}`);
-  if (point.offset !== 0) parts.push(`${$t('modbus.offset')} ${point.offset}`);
-  return parts.join(' · ');
-};
-
 const buildMapDetails = (item: IMapItem): IMapDetails => {
   const readFrame = formatHex(buildReadFrame(form.address, item.fc, item.start, item.count));
-
-  if (item.child && item.pointIndex !== undefined) {
-    const point = draft.value.points[item.pointIndex];
-    const variable = point.var !== NONE ? draft.value.vars[point.var] : undefined;
-    const live = liveOf(point);
-    const bytes = live && live.quality === 0 ? encodePointValue(point, live.value) : undefined;
-
-    return {
-      title: point.name || variable?.name || point.id || item.target,
-      subtitle: variable?.source || $t('modbus.sourceScript'),
-      type: typeName(point.type),
-      address: item.address,
-      fc: item.fc,
-      count: item.count,
-      countLabel: countLabel(item.fc),
-      access: item.access,
-      hex: bytes ? formatHex(bytes) : '—',
-      source: variable?.source || $t('modbus.sourceScript'),
-      live: pointValue(point),
-      readFrame,
-      responseFrame: bytes ? formatHex(buildReadResponse(form.address, item.fc, bytes)) : undefined,
-      note: formatNote(point),
-      notApplied: item.notApplied,
-    };
-  }
-
   return {
     title: item.target,
     type: item.type,
@@ -966,7 +788,7 @@ const buildMapDetails = (item: IMapItem): IMapDetails => {
 const onMapClick = (item: IMapItem) => {
   // The summary row covers the whole bank (32 registers); the raw read limit is
   // 16, so it is informational. Individual slave rows open the details.
-  if (item.key === 'slave-bank') return;
+  if (item.key === 'bank') return;
   mapDetails.value = buildMapDetails(item);
 };
 
@@ -985,11 +807,6 @@ const onPointType = (value: number) => {
   pointForm.registers = registersForType(value, pointForm.registers);
   // Float values are unreadable with zero decimals; give them a sane default.
   if ((value === TYPE_FLOAT32 || value === TYPE_FLOAT64) && pointForm.decimals === 0) pointForm.decimals = 2;
-};
-
-const onVarType = (value: number) => {
-  varForm.type = value;
-  if ((value === TYPE_FLOAT32 || value === TYPE_FLOAT64) && varForm.decimals === 0) varForm.decimals = 2;
 };
 
 const rangeError = () => $t('modbus.outOfRange');
@@ -1069,12 +886,20 @@ const validatePointForm = () => {
     pointErrors.device = $t('modbus.outOfRange');
     ok = false;
   }
-  if (pointForm.var !== NONE && (pointForm.var < 0 || pointForm.var >= draft.value.varCount)) {
-    pointErrors.var = rangeError();
+  const localWidth = Math.max(1, pointForm.registers || registersForType(pointForm.type, 1));
+  if (pointForm.local < modbusMap.bank.start || pointForm.local + localWidth > modbusMap.bank.start + modbusMap.bank.count) {
+    pointErrors.local = rangeError();
     ok = false;
-  } else if (pointForm.var !== NONE && draft.value.vars[pointForm.var]?.source) {
-    pointErrors.var = $t('modbus.sourceVar');
-    ok = false;
+  } else {
+    const overlap = draft.value.points.some((point, index) => {
+      if (index >= draft.value.pointCount || index === pointEdit.value) return false;
+      const width = Math.max(1, point.registers || registersForType(point.type, 1));
+      return pointForm.local < point.local + width && point.local < pointForm.local + localWidth;
+    });
+    if (overlap) {
+      pointErrors.local = $t('modbus.addressTaken');
+      ok = false;
+    }
   }
 
   if (pointForm.address < 0 || pointForm.address > 65535) {
@@ -1087,43 +912,6 @@ const validatePointForm = () => {
   }
   if (pointForm.decimals < 0 || pointForm.decimals > 6) {
     pointErrors.decimals = rangeError();
-    ok = false;
-  }
-
-  return ok;
-};
-
-const validateVarForm = () => {
-  clearErrors(varErrors);
-  let ok = true;
-  const id = varForm.id.trim();
-
-  if (!id) {
-    varErrors.id = $t('modbus.required');
-    ok = false;
-  } else if (id.length > 15) {
-    varErrors.id = tooLong(15);
-    ok = false;
-  } else if (duplicateId(draft.value.vars, draft.value.varCount, varEdit.value ?? -1, id)) {
-    varErrors.id = $t('modbus.duplicateId');
-    ok = false;
-  }
-
-  if (varForm.name.length > 19) {
-    varErrors.name = tooLong(19);
-    ok = false;
-  }
-  if (varForm.unit.length > 7) {
-    varErrors.unit = tooLong(7);
-    ok = false;
-  }
-
-  if (varForm.point !== NONE && (varForm.point < 0 || varForm.point >= draft.value.pointCount)) {
-    varErrors.point = rangeError();
-    ok = false;
-  }
-  if (varForm.decimals < 0 || varForm.decimals > 6) {
-    varErrors.decimals = rangeError();
     ok = false;
   }
 
@@ -1183,11 +971,18 @@ const performRemoveDevice = (index: number) => {
   markDirty();
 };
 
-const varSourceLabel = (variable?: IModbusVar) => {
-  if (!variable) return '—';
-  if (variable.source) return variable.source;
-  if (variable.point !== NONE) return pointName(variable.point);
-  return $t('modbus.sourceScript');
+const nextFreeLocal = (width: number): number => {
+  let local = modbusMap.bank.start;
+  for (let guard = 0; guard < modbusMap.bank.count; guard++) {
+    const busy = draft.value.points.some((point, index) => {
+      if (index >= draft.value.pointCount || index === pointEdit.value) return false;
+      const pointWidth = Math.max(1, point.registers || registersForType(point.type, 1));
+      return local < point.local + pointWidth && point.local < local + width;
+    });
+    if (!busy) return local;
+    local += 1;
+  }
+  return modbusMap.bank.start;
 };
 
 const openPoint = (index?: number) => {
@@ -1196,6 +991,7 @@ const openPoint = (index?: number) => {
     if (draft.value.pointCount >= MODBUS.POINTS_MAX) return;
     Object.assign(pointForm, emptyPoint(draft.value.pointCount));
     pointForm.device = Math.min(pointForm.device, Math.max(0, draft.value.deviceCount - 1));
+    pointForm.local = nextFreeLocal(registersForType(pointForm.type, 1));
     pointEdit.value = -1;
   } else {
     Object.assign(pointForm, draft.value.points[index]);
@@ -1217,23 +1013,12 @@ const savePoint = () => {
 
   const pointData: IModbusPoint = { ...pointForm };
 
-  const pointIndex = pointEdit.value < 0 ? draft.value.pointCount : pointEdit.value;
-  const oldPoint = pointEdit.value >= 0 ? draft.value.points[pointEdit.value] : null;
-
   if (pointEdit.value < 0) {
     if (draft.value.pointCount >= MODBUS.POINTS_MAX) return;
     draft.value.points[draft.value.pointCount] = pointData;
     draft.value.pointCount += 1;
   } else {
     draft.value.points[pointEdit.value] = pointData;
-  }
-
-  // A master or local point is the source of its variable; link it automatically.
-  if (pointData.var !== NONE && draft.value.vars[pointData.var]) {
-    draft.value.vars[pointData.var].point = pointIndex;
-  }
-  if (oldPoint && oldPoint.var !== NONE && oldPoint.var !== pointData.var && draft.value.vars[oldPoint.var]?.point === pointIndex) {
-    draft.value.vars[oldPoint.var].point = NONE;
   }
 
   pointEdit.value = null;
@@ -1244,71 +1029,12 @@ const askRemovePoint = (index: number) => {
   deleteTarget.value = { kind: 'point', index, name: pointName(index) };
 };
 
-const removeVarAt = (index: number) => {
-  draft.value.vars.splice(index, 1);
-  draft.value.vars.push(makeVar());
-  draft.value.varCount -= 1;
-
-  for (let i = 0; i < draft.value.pointCount; i++) {
-    const current = draft.value.points[i].var;
-    if (current === NONE) continue;
-    if (current === index) draft.value.points[i].var = NONE;
-    else if (current > index) draft.value.points[i].var -= 1;
-  }
-};
-
 const performRemovePoint = (index: number) => {
   draft.value.points.splice(index, 1);
   draft.value.points.push(makePoint());
   draft.value.pointCount -= 1;
 
-  for (let i = 0; i < draft.value.varCount; i++) {
-    const current = draft.value.vars[i].point;
-    if (current === NONE) continue;
-    if (current === index) draft.value.vars[i].point = NONE;
-    else if (current > index) draft.value.vars[i].point -= 1;
-  }
-
   pointEdit.value = null;
-  markDirty();
-};
-
-const openVar = (index?: number) => {
-  clearErrors(varErrors);
-  if (index === undefined) {
-    if (draft.value.varCount >= MODBUS.VARS_MAX) return;
-    Object.assign(varForm, emptyVar(draft.value.varCount));
-    varForm.point = draft.value.pointCount === 0 ? NONE : Math.min(varForm.point, draft.value.pointCount - 1);
-    varEdit.value = -1;
-  } else {
-    Object.assign(varForm, draft.value.vars[index]);
-    varEdit.value = index;
-  }
-};
-
-const saveVar = () => {
-  if (varEdit.value === null) return;
-  if (!validateVarForm()) return;
-
-  if (varEdit.value < 0) {
-    if (draft.value.varCount >= MODBUS.VARS_MAX) return;
-    draft.value.vars[draft.value.varCount] = { ...varForm };
-    draft.value.varCount += 1;
-  } else {
-    draft.value.vars[varEdit.value] = { ...varForm };
-  }
-
-  varEdit.value = null;
-  markDirty();
-};
-
-const askRemoveVar = (index: number) => {
-  deleteTarget.value = { kind: 'var', index, name: varName(index) };
-};
-
-const performRemoveVar = (index: number) => {
-  removeVarAt(index);
-  varEdit.value = null;
   markDirty();
 };
 
@@ -1318,7 +1044,6 @@ const confirmDelete = () => {
 
   if (target.kind === 'device') performRemoveDevice(target.index);
   else if (target.kind === 'point') performRemovePoint(target.index);
-  else performRemoveVar(target.index);
 
   deleteTarget.value = null;
 };

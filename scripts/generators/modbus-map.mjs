@@ -46,7 +46,6 @@ const SOURCES = {
   adc: 'MODBUS_MAP_SRC_ADC',
   dac: 'MODBUS_MAP_SRC_DAC',
   port: 'MODBUS_MAP_SRC_PORT',
-  var: 'MODBUS_MAP_SRC_VAR',
 };
 
 const TYPES = {
@@ -210,22 +209,22 @@ for (let index = 0; index < rawSystem.length; index += 1) {
 }
 system.sort((a, b) => a.register - b.register);
 
-const rawSlave = raw.slave ?? {};
-if (Array.isArray(rawSlave) || typeof rawSlave !== 'object') {
-  fail('slave: expected object { start, count }');
+const rawBank = raw.bank ?? {};
+if (Array.isArray(rawBank) || typeof rawBank !== 'object') {
+  fail('bank: expected object { start, count }');
 }
-const slaveStart = integer(rawSlave.start, 100, 'slave.start', 100, 65535);
-const slaveCount = integer(rawSlave.count, 32, 'slave.count', 0, 128);
-if ((slaveStart ?? 100) + (slaveCount ?? 32) > 65536) {
-  fail('slave: start + count exceeds 65535');
+const bankStart = integer(rawBank.start, 100, 'bank.start', 100, 65535);
+const bankCount = integer(rawBank.count, 128, 'bank.count', 1, 512);
+if ((bankStart ?? 100) + (bankCount ?? 128) > 65536) {
+  fail('bank: start + count exceeds 65535');
 }
-for (let offset = 0; offset < (slaveCount ?? 32); offset += 1) {
-  const register = (slaveStart ?? 100) + offset;
+for (let offset = 0; offset < (bankCount ?? 128); offset += 1) {
+  const register = (bankStart ?? 100) + offset;
   if (usedRegisters.has(register)) {
-    fail(`slave: register ${register} overlaps a system register`);
+    fail(`bank: register ${register} overlaps a system register`);
   }
 }
-const slave = { start: slaveStart ?? 100, count: slaveCount ?? 32 };
+const bank = { start: bankStart ?? 100, count: bankCount ?? 128 };
 
 if (errors.length > 0) {
   for (const message of errors) console.error(`[modbus-map] error: ${message}`);
@@ -303,7 +302,7 @@ const json = {
     index: item.index,
     label: item.label,
   })),
-  slave: { start: slave.start, count: slave.count },
+  bank: { start: bank.start, count: bank.count },
 };
 
 const configHeader = `#ifndef VUESP_GENERATED_MODBUS_MAP_CONFIG_H
@@ -314,8 +313,8 @@ const configHeader = `#ifndef VUESP_GENERATED_MODBUS_MAP_CONFIG_H
 #define MODBUS_MAP_DEFAULT_RX ${hardware.rx}
 #define MODBUS_MAP_DEFAULT_TX ${hardware.tx}
 #define MODBUS_MAP_DEFAULT_DE ${hardware.de}
-#define MODBUS_MAP_SLAVE_START ${slave.start}
-#define MODBUS_MAP_SLAVE_COUNT ${slave.count}
+#define MODBUS_MAP_BANK_START ${bank.start}
+#define MODBUS_MAP_BANK_COUNT ${bank.count}
 
 #endif
 `;

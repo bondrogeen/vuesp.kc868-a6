@@ -55,9 +55,9 @@
 #define MODBUS_Q_ERROR 2
 #define MODBUS_Q_DISABLED 3
 
-// Universal slave register bank. Addresses and size come from map.yaml.
-#define MODBUS_SLAVE_ADDR_START MODBUS_MAP_SLAVE_START
-#define MODBUS_SLAVE_REG_COUNT MODBUS_MAP_SLAVE_COUNT
+// Universal register bank. Addresses and size come from map.yaml.
+#define MODBUS_BANK_START MODBUS_MAP_BANK_START
+#define MODBUS_BANK_COUNT MODBUS_MAP_BANK_COUNT
 
 #define MODBUS_ENCODE_MAX_REGS 16
 
@@ -71,11 +71,18 @@ void modbusAppendCrc(uint8_t* data, size_t len);
 bool modbusTransmit(const uint8_t* data, size_t len);
 void modbusRequestSend();
 
+// Events (script-guarded; no-op without the script module).
+void modbusEmitRead(uint16_t address, uint16_t count, uint8_t fc);
+void modbusEmitWrite(uint16_t address, uint16_t count, uint8_t fc);
+void modbusEmitError(uint16_t address, uint8_t error);
+
+// Notify the web UI about a bank range change.
+void modbusBankNotify(uint16_t start, uint16_t count, uint8_t quality);
+
 void setupFirstModbus();
 void setupModbus();
 void loopModbus(uint32_t now);
 void onWsEventModbus(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task);
 void onWsEventModbusProfile(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task);
-uint8_t* modbusProfileBuffer();
 
 #endif

@@ -50,10 +50,12 @@
     }
   },
   "args": {
-    "slaveRead": [
+    "mbRead": [
+      null,
       "modbus"
     ],
-    "slaveWrite": [
+    "mbWrite": [
+      null,
       "modbus"
     ]
   }

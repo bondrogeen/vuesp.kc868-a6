@@ -32,7 +32,6 @@ enum ModbusMapSource : uint8_t {
   MODBUS_MAP_SRC_ADC,
   MODBUS_MAP_SRC_DAC,
   MODBUS_MAP_SRC_PORT,
-  MODBUS_MAP_SRC_VAR,
 };
 
 enum ModbusMapType : uint8_t {
@@ -74,17 +73,17 @@ struct ModbusMapSystem {
   const char* label;
 };
 
-// Script-side value types for the universal slave bank. Values must match
-// DEF_MB_* in vue/json/constants.json.
-enum ModbusSlaveType : uint8_t {
-  MODBUS_SLAVE_TYPE_U16 = 0,
-  MODBUS_SLAVE_TYPE_S16 = 1,
-  MODBUS_SLAVE_TYPE_U32 = 2,
-  MODBUS_SLAVE_TYPE_S32 = 3,
-  MODBUS_SLAVE_TYPE_F32 = 4,
-  MODBUS_SLAVE_TYPE_BOOL = 5,
-  MODBUS_SLAVE_TYPE_STR = 6,
-  MODBUS_SLAVE_TYPE_RAW = 7,
+// Script-side value types for the universal bank. Values must match DEF_MB_*
+// in config/modules/modbus/constants.json.
+enum ModbusTypeCode : uint8_t {
+  MODBUS_CODE_U16 = 0,
+  MODBUS_CODE_S16 = 1,
+  MODBUS_CODE_U32 = 2,
+  MODBUS_CODE_S32 = 3,
+  MODBUS_CODE_F32 = 4,
+  MODBUS_CODE_BOOL = 5,
+  MODBUS_CODE_STR = 6,
+  MODBUS_CODE_RAW = 7,
 };
 
 #endif

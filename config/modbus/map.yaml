@@ -33,7 +33,8 @@ hardware:
     - { register: 21, source: inputRaw, label: modbus.kcRawInput }
     - { register: 22, source: outputRaw, label: modbus.kcRawOutput }
 
-# Universal slave register bank. Raw 16-bit cells; value types live in scripts.
-slave:
+# Universal register bank shared by slave and master. Raw 16-bit cells;
+# value types live in scripts (DEF_MB_*) and master points.
+bank:
   start: 100
-  count: 32
+  count: 128

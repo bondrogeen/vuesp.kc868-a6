@@ -5,11 +5,12 @@
 #include <string.h>
 
 #include "./modbus.h"
+#include "./modbus_codec.h"
 
 #define MODBUS_PROFILE_PATH "/tmp/modbus.bin"
 #define MODBUS_PROFILE_TMP "/tmp/modbus.tmp"
 #define MODBUS_PROFILE_MAGIC 0x504D4456  // "VDMP" in little-endian
-#define MODBUS_PROFILE_VERSION 2
+#define MODBUS_PROFILE_VERSION 3
 
 struct ModbusProfileHeader {
   uint32_t magic;
@@ -46,7 +47,6 @@ void defaultModbusProfile(ModbusProfile& profile) {
 bool validateModbusProfile(const ModbusProfile& profile) {
   if (profile.deviceCount > MODBUS_DEVICES_MAX) return false;
   if (profile.pointCount > MODBUS_POINTS_MAX) return false;
-  if (profile.varCount > MODBUS_VARS_MAX) return false;
 
   for (uint8_t i = 0; i < profile.deviceCount; i++) {
     const ModbusDevice& device = profile.devices[i];
@@ -60,33 +60,26 @@ bool validateModbusProfile(const ModbusProfile& profile) {
 
   for (uint8_t i = 0; i < profile.pointCount; i++) {
     const ModbusPoint& point = profile.points[i];
+    if (point.device >= profile.deviceCount) return false;
     if (point.type > MODBUS_TYPE_BCD) return false;
     if (!validText(point.id, sizeof(point.id))) return false;
     if (!validText(point.name, sizeof(point.name))) return false;
     if (!validText(point.unit, sizeof(point.unit))) return false;
-    if (point.var != 0xFF && point.var >= profile.varCount) return false;
-
-    if (point.device >= profile.deviceCount) return false;
     if (point.fc < 1 || point.fc > 4) return false;
+
+    const uint8_t width = mbCodecRegisters(point.type, point.registers);
+    if (point.local < MODBUS_BANK_START) return false;
+    if ((uint32_t)point.local + width > (uint32_t)MODBUS_BANK_START + MODBUS_BANK_COUNT) return false;
   }
 
-  uint8_t sourceCount[MODBUS_VARS_MAX] = {0};
   for (uint8_t i = 0; i < profile.pointCount; i++) {
-    const ModbusPoint& point = profile.points[i];
-    if (point.var == 0xFF) continue;
-    if (sourceCount[point.var]++ > 0) return false;
-    if (profile.vars[point.var].source[0]) return false;
-  }
-
-  for (uint8_t i = 0; i < profile.varCount; i++) {
-    const ModbusVar& var = profile.vars[i];
-    if (var.type > MODBUS_TYPE_BCD) return false;
-    if (!validText(var.id, sizeof(var.id))) return false;
-    if (!validText(var.name, sizeof(var.name))) return false;
-    if (!validText(var.unit, sizeof(var.unit))) return false;
-    if (!validText(var.source, sizeof(var.source))) return false;
-    if (var.point != 0xFF && var.point >= profile.pointCount) return false;
-    if (var.source[0] && var.point != 0xFF) return false;
+    const ModbusPoint& a = profile.points[i];
+    const uint8_t widthA = mbCodecRegisters(a.type, a.registers);
+    for (uint8_t j = i + 1; j < profile.pointCount; j++) {
+      const ModbusPoint& b = profile.points[j];
+      const uint8_t widthB = mbCodecRegisters(b.type, b.registers);
+      if (a.local < (uint32_t)b.local + widthB && b.local < (uint32_t)a.local + widthA) return false;
+    }
   }
 
   return true;
@@ -105,58 +98,54 @@ static bool readProfileFile(const char* path, ModbusProfile& profile) {
   if (header.magic != MODBUS_PROFILE_MAGIC ||
       header.version != MODBUS_PROFILE_VERSION ||
       header.headerSize != sizeof(header) ||
-      header.payloadSize != sizeof(ModbusProfile)) {
+      header.payloadSize != sizeof(profile)) {
     file.close();
     return false;
   }
 
-  if (file.read((uint8_t*)&profile, sizeof(profile)) != sizeof(profile)) {
+  ModbusProfile buffer;
+  if (file.read((uint8_t*)&buffer, sizeof(buffer)) != (int)sizeof(buffer)) {
     file.close();
     return false;
   }
+
+  if (crc32((uint8_t*)&buffer, sizeof(buffer)) != header.crc) {
+    file.close();
+    return false;
+  }
+
   file.close();
-
-  if (crc32((const uint8_t*)&profile, sizeof(profile)) != header.crc) return false;
-  if (!validateModbusProfile(profile)) return false;
-
-  profile.key = KEY_MODBUSPROFILE;
-  profile.command = 0;
+  if (!validateModbusProfile(buffer)) return false;
+  profile = buffer;
   return true;
 }
 
-bool loadModbusProfile(ModbusProfile& profile) {
-  return readProfileFile(MODBUS_PROFILE_PATH, profile);
-}
+bool loadModbusProfile(ModbusProfile& profile) { return readProfileFile(MODBUS_PROFILE_PATH, profile); }
 
 bool saveModbusProfile(const ModbusProfile& profile) {
   if (!validateModbusProfile(profile)) return false;
 
-  ModbusProfileHeader header = {
-      MODBUS_PROFILE_MAGIC,
-      MODBUS_PROFILE_VERSION,
-      (uint16_t)sizeof(header),
-      (uint32_t)sizeof(profile),
-      crc32((const uint8_t*)&profile, sizeof(profile)),
-  };
+  ModbusProfileHeader header;
+  header.magic = MODBUS_PROFILE_MAGIC;
+  header.version = MODBUS_PROFILE_VERSION;
+  header.headerSize = sizeof(header);
+  header.payloadSize = sizeof(profile);
+  header.crc = crc32((const uint8_t*)&profile, sizeof(profile));
 
-  LittleFS.remove(MODBUS_PROFILE_TMP);
   File file = LittleFS.open(MODBUS_PROFILE_TMP, "w");
   if (!file) return false;
-
-  const size_t headerWritten = file.write((const uint8_t*)&header, sizeof(header));
-  const size_t payloadWritten = file.write((const uint8_t*)&profile, sizeof(profile));
+  const bool ok =
+      file.write((const uint8_t*)&header, sizeof(header)) == sizeof(header) &&
+      file.write((const uint8_t*)&profile, sizeof(profile)) == sizeof(profile);
   file.close();
 
-  if (headerWritten != sizeof(header) || payloadWritten != sizeof(profile)) {
+  if (!ok) {
     LittleFS.remove(MODBUS_PROFILE_TMP);
     return false;
   }
 
   LittleFS.remove(MODBUS_PROFILE_PATH);
-  if (!LittleFS.rename(MODBUS_PROFILE_TMP, MODBUS_PROFILE_PATH)) {
-    LittleFS.remove(MODBUS_PROFILE_TMP);
-    return false;
-  }
-
-  return true;
+  const bool renamed = LittleFS.rename(MODBUS_PROFILE_TMP, MODBUS_PROFILE_PATH);
+  if (!renamed) LittleFS.remove(MODBUS_PROFILE_TMP);
+  return renamed;
 }

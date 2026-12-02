@@ -8,7 +8,9 @@
   "descriptionEn": "## Vuesp KC868-A6\n\nESP32 firmware for the KinCony KC868-A6 board. Six digital inputs and six relay outputs are handled over I2C, and the onboard RTC is used for timekeeping.\n\nScriptRunner exposes `input` and `output` functions, and the dashboard contains buttons for all six channels. The project includes the standard Vuesp Wi-Fi setup, LittleFS, GPIO and OTA features.",
   "logo": "github/images/logo.png",
   "screenshots": [],
-  "platforms": ["ESP32"],
+  "platforms": [
+    "ESP32"
+  ],
   "tags": [
     "esp32",
     "io",
@@ -20,7 +22,7 @@
     "rtc"
   ],
   "firmware": {
-    "version": "6.2.0",
+    "version": "6.3.0",
     "board": "esp32"
   },
   "links": {

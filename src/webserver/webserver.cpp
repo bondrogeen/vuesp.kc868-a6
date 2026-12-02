@@ -121,7 +121,7 @@ static void handleWsFragment(const AwsFrameInfo* info, const uint8_t* data, size
     if (!profileActive && !fragmentActive) return;
   }
 
-  uint8_t* target = profileActive ? modbusProfileBuffer() : fragmentBuffer;
+  uint8_t* target = profileActive ? profileBuffer : fragmentBuffer;
   const size_t capacity = profileActive ? sizeof(ModbusProfile) : sizeof(fragmentBuffer);
   size_t& used = profileActive ? profileLen : fragmentLen;
 
@@ -145,7 +145,7 @@ static void handleWsFragment(const AwsFrameInfo* info, const uint8_t* data, size
 
     if (profileActive && profileLen == sizeof(ModbusProfile)) {
       local.len = profileLen;
-      onWsEventModbusProfile(&local, modbusProfileBuffer(), profileLen, clientId, KEY_MODBUSPROFILE);
+      onWsEventModbusProfile(&local, profileBuffer, profileLen, clientId, KEY_MODBUSPROFILE);
     } else if (fragmentActive) {
       local.len = fragmentLen;
       handleWsMessage(fragmentBuffer, fragmentLen, clientId);

@@ -61,5 +61,6 @@ export interface IStateMain {
   modbusProfile: IModbusProfile;
   modbusRaw: IModbusRaw;
   vars: Record<string, IModbusVarView>;
+  bank: Record<number, number>;
   slots: Record<number, IMessage>;
 }

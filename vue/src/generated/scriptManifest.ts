@@ -10,9 +10,9 @@ export const SCRIPT_EVENTS = [
   { id: 7, name: 'port_c', params: 3, args: ['gpio', 'value', 'count'], description: 'input click' },
   { id: 8, name: 'port_l', params: 2, args: ['gpio', 'value'], description: 'input long press' },
   { id: 9, name: 'port_r', params: 2, args: ['gpio', 'value'], description: 'input hold repeat' },
-  { id: 5, name: 'modbus', params: 0, args: [], description: 'Modbus event' },
-  { id: 20, name: 'modbus_slave_read', params: 3, args: ['address', 'count', 'fc'], description: 'slave bank read' },
-  { id: 21, name: 'modbus_slave_write', params: 3, args: ['address', 'count', 'fc'], description: 'slave bank write' },
+  { id: 20, name: 'modbus_read', params: 3, args: ['address', 'count', 'fc'], description: 'bank read / master poll update' },
+  { id: 21, name: 'modbus_write', params: 3, args: ['address', 'count', 'fc'], description: 'bank write / master write ack' },
+  { id: 22, name: 'modbus_error', params: 2, args: ['address', 'error'], description: 'master poll or write failure' },
 ] as const;
 
 export const SCRIPT_EVENT_ARG_NAMES: Readonly<Record<string, readonly string[]>> = {
@@ -24,9 +24,9 @@ export const SCRIPT_EVENT_ARG_NAMES: Readonly<Record<string, readonly string[]>>
   port_c: ['gpio', 'value', 'count'],
   port_l: ['gpio', 'value'],
   port_r: ['gpio', 'value'],
-  modbus: [],
-  modbus_slave_read: ['address', 'count', 'fc'],
-  modbus_slave_write: ['address', 'count', 'fc'],
+  modbus_read: ['address', 'count', 'fc'],
+  modbus_write: ['address', 'count', 'fc'],
+  modbus_error: ['address', 'error'],
 };
 
 export const SCRIPT_FUNCTIONS = [
@@ -37,11 +37,10 @@ export const SCRIPT_FUNCTIONS = [
   { id: 8, name: 'udpData', min: 1, max: 1, ret: 'any', description: 'read UDP payload' },
   { id: 14, name: 'ds', min: 1, max: 1, ret: 'float', description: 'Dallas temperature' },
   { id: 15, name: 'dsCount', min: 0, max: 0, ret: 'uint', description: 'Dallas sensor count' },
-  { id: 4, name: 'var', min: 1, max: 2, ret: 'float', description: 'Modbus variable' },
-  { id: 5, name: 'modbus', min: 2, max: 3, ret: 'float', description: 'Modbus operation' },
-  { id: 9, name: 'slaveRead', min: 2, max: 3, ret: 'any', description: 'read slave bank value' },
-  { id: 10, name: 'slaveWrite', min: 3, max: 4, ret: 'int', description: 'write slave bank value' },
-  { id: 11, name: 'slaveWritable', min: 2, max: 3, ret: 'int', description: 'allow slave bank writes' },
+  { id: 9, name: 'mbRead', min: 2, max: 3, ret: 'any', description: 'read bank or system register' },
+  { id: 10, name: 'mbWrite', min: 3, max: 4, ret: 'int', description: 'write bank or queue master point' },
+  { id: 11, name: 'mbWritable', min: 2, max: 3, ret: 'int', description: 'allow bank writes' },
+  { id: 12, name: 'mbQuality', min: 1, max: 1, ret: 'int', description: 'point quality by address' },
 ] as const;
 
 export const SCRIPT_LIMITS = {

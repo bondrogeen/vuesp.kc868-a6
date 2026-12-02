@@ -2,7 +2,7 @@
 
 ![Плата KC868-A6](github/images/kc868-a6/board.svg)
 
-**Коротко:** `vuesp.kc868-a6` — прошивка Vuesp **6.2.0** (шаблон **6.6.0**) для платы **KinCony KC868-A6** на ESP32. Шесть оптоизолированных входов и шесть реле подключены через PCF8574 по I2C, часы реального времени DS3231 хранят дату и время, плюс 4 ADC и 2 DAC на свободных GPIO. Web UI — **6.3.0** на шаблоне **6.6.0**. RS485 используется для Modbus RTU slave/master.
+**Коротко:** `vuesp.kc868-a6` — прошивка Vuesp **6.3.0** (шаблон **6.7.0**) для платы **KinCony KC868-A6** на ESP32. Шесть оптоизолированных входов и шесть реле подключены через PCF8574 по I2C, часы реального времени DS3231 хранят дату и время, плюс 4 ADC и 2 DAC на свободных GPIO. Web UI — **6.4.0** на шаблоне **6.7.0**. RS485 используется для Modbus RTU slave/master.
 
 ## Что это за устройство
 
@@ -268,23 +268,23 @@ RS485: **TX GPIO27**, **RX GPIO14**, MAX13487EESA с автоматически�
 
 Функции: `01`, `02`, `03`, `04`, `05`, `06`, `0F`, `10`. Coils пишут реле; holding `6–7` пишут DAC (FC `06`/`10`). Broadcast-адрес `0`: запись применяется, ответа нет.
 
-### Slave: универсальный банк `100–131`
+### Банк `100–227`
 
 В `config/modbus/map.yaml` задаются только границы банка:
 
 ```yaml
-slave:
+bank:
   start: 100
-  count: 32
+  count: 128
 ```
 
-В памяти лежат сырые 16-битные регистры. Тип значения выбирает скрипт, а не карта. Это позволяет одной и той же ячейке сегодня быть `u16`, завтра `f32`, а послезавтра строкой — но клиент Modbus должен знать, как он читает эти регистры.
+В памяти лежат сырые 16-битные регистры. Тип значения выбирает скрипт (`DEF_MB_*`) или master-точка; клиент Modbus должен знать, как он читает эти регистры.
 
-По умолчанию весь банк **read-only** для Modbus. Запись включается скриптом:
+По умолчанию весь банк **read-only** для внешнего Modbus. Запись включается скриптом:
 
 ```js
-slaveWritable(116, 16);        // разрешить запись 116–131
-slaveWritable(120, 4, false);  // запретить обратно
+mbWritable(116, 16);        // разрешить запись 116–131
+mbWritable(120, 4, false);  // запретить обратно
 ```
 
 Скрипт пишет в банк независимо от маски; маска ограничивает только внешние Modbus-записи.
@@ -292,9 +292,16 @@ slaveWritable(120, 4, false);  // запретить обратно
 Функции:
 
 ```js
-slaveRead(address, type, count?)
-slaveWrite(address, type, value, count?)
+mbRead(address, type, count?)
+mbWrite(address, type, value, count?)
+mbWritable(start, count, enabled?)
+mbQuality(address)
 ```
+
+- `mbRead` — читает банк; адреса ниже `bank.start` отдают system-регистры;
+- `mbWrite` — пишет банк; в master-режиме для адреса точки ставит запись в очередь;
+- `mbWritable` — маска внешних записей (slave) или флаги writable точек (master);
+- `mbQuality` — OK в slave, качество точки в master.
 
 Типы задаются числами через `DEF_MB_*`:
 
@@ -303,68 +310,64 @@ slaveWrite(address, type, value, count?)
 - `DEF_MB_BOOL` — 1 регистр;
 - `DEF_MB_STR`, `DEF_MB_RAW` — явный `count`.
 
-Примеры:
+Пример:
 
 ```js
-// 100..115 read-only; 116..131 writable by Modbus.
-slaveWritable(116, 16);
+mbWritable(116, 16);
 
 $u0 = 0;
 on('time', () => {
   $u0 = $u0 + 1;
-  slaveWrite(100, DEF_MB_U16, $u0);
-  log('slave bank', 100, $u0);
+  mbWrite(100, DEF_MB_U16, $u0);
+  log('modbus bank', 100, $u0);
 });
 
-on('modbus_slave_read', (address, count, fc) => {
+on('modbus_read', (address, count, fc) => {
   log('modbus read', address, count, fc);
 });
 
-on('modbus_slave_write', (address, count, fc) => {
+on('modbus_write', (address, count, fc) => {
   log('modbus write', address, count, fc);
 });
-```
 
-События приходят на каждое чтение/запись банка:
-
-```js
-on('modbus_slave_read', (address, count, fc) => {
-  // можно обновить значение к следующему чтению
-});
-
-on('modbus_slave_write', (address, count, fc) => {
-  if (address === 116) setPort(5, slaveRead(116, DEF_MB_U16));
+on('modbus_error', (address, error) => {
+  log('modbus error', address, error);
 });
 ```
 
-`modbus_slave_read` приходит после ответа, `modbus_slave_write` — после успешной записи и ACK. Запись в read-only ячейку возвращает Modbus exception `0x02` и событие не вызывает.
+События общие для обеих ролей:
 
-**Register map** показывает hardware-строки, system-регистры и банк `100–131`. Клик по строке открывает детали: число регистров, готовый read-кадр с CRC и пример ответа.
+- `modbus_read` — slave: после внешнего чтения; master: при изменении значения/качества точки;
+- `modbus_write` — slave: после внешней записи; master: после подтверждения записи;
+- `modbus_error` — master: после retries.
 
-> Runtime master-профиль (устройства, точки, переменные) по-прежнему редактируется на странице Modbus; slave-банк от него не зависит. Старые slave-точки из профиля (`device = 0xFF`) больше не поддерживаются.
+Значение точки имеет смысл только при `mbQuality(address) === 0` (OK). До первого опроса — `0` + STALE.
 
 ### Master
 
-Master опрашивает внешние RTU-устройства по профилю: до 8 устройств, 64 точек и 32 переменных. Поддерживаются `U16/S16/U32/S32/U64/S64/Float32/Float64/Bool/String/Bit/Enum/BCD`, запись в writable-точки и проверка точки из диалога. Профиль хранится в `/tmp/modbus.bin`, переменные доступны в dashboard как `vars.<id>.value`.
+Master опрашивает внешние RTU-устройства по профилю: до 8 устройств и 64 точек. Поддерживаются `U16/S16/U32/S32/U64/S64/Float32/Float64/Bool/String/Bit/Enum/BCD`, запись в writable-точки и проверка точки из диалога. Профиль хранится в `/tmp/modbus.bin`. Каждая точка имеет `local` — адрес в банке, куда master кладёт последнее значение; dashboard и скрипты читают банк, а web декодирует значения по профилю.
 
 #### Пример: кнопка на KC управляет реле другого устройства
 
 - relay-x2: режим **Slave**, адрес `1`, `9600 8N1`;
 - KC: режим **Master**, профиль:
   - устройство `relayx2`, адрес `1`;
-  - точка `relay1`, `FC 01`, адрес `0`, `Bool`, флаг `Writable`, переменная `relay1`.
+  - точка `relay1`, `FC 01`, адрес `0`, `Bool`, флаг `Writable`, `local = 100`.
 
 Скрипт в `/www/scripts.bc`:
 
-```text
-0:boot:call(4);
-4:relay_button:on('port_c');if:$e0 == 3;$f0=var('relay1');if:$f0;var('relay1',0);else;var('relay1',1);end;end;end;
+```js
+on('port_c', (gpio, value, count) => {
+  if (gpio === 3) {
+    const current = mbRead(100, DEF_MB_BOOL);
+    mbWrite(100, DEF_MB_BOOL, current ? 0 : 1);
+  }
+});
 ```
 
-`$e0 == 3` — вход IN4 (нумерация с нуля), `port_c` — клик. `var('relay1')` читает переменную, `var('relay1', 0/1)` меняет её и ставит запись в очередь master, поэтому на relay-x2 уходит `FC05` на coil `0`. В прошивке нет зашитой логики кнопки или реле: всё задаётся профилем и скриптом.
+`gpio === 3` — вход IN4 (нумерация с нуля), `port_c` — клик. `mbRead(100, DEF_MB_BOOL)` читает последнее значение точки из банка, `mbWrite(100, DEF_MB_BOOL, ...)` ставит запись в очередь master, поэтому на relay-x2 уходит `FC05` на coil `0`. В прошивке нет зашитой логики кнопки или реле: всё задаётся профилем и скриптом.
 
-То же самое можно записать короче, числовыми адресами: `modbus(1, 0)` — устройство с адресом `1`, точка с адресом `0`; `modbus(1, 0, 1)` — записать `1`. Числовой `device` — это Modbus-адрес устройства, числовой `point` — поле `address` точки. Если у нескольких точек один адрес, используйте id.
-На dashboard KC добавлена плитка **`relay-x2.1`**: она читает `vars.relay1.value`, а по клику на кнопку плитки отправляет `KEY.MODBUS` с `CMD.WRITE` на `point = 0`. То есть состояние можно менять и с плитки, и кнопкой IN4 — оба пути используют один и тот же writable-профиль.
+На dashboard KC плитка **`relay-x2.1`** читает значение точки из банка, а по клику отправляет `KEY.MODBUS` с `CMD.WRITE` на `point = 0`. Состояние можно менять и с плитки, и кнопкой IN4 — оба пути используют один и тот же writable-профиль.
 
 Поля записи в `KEY.MODBUS`: `point`, `value`, `text`; результат постановки в очередь — `ok` (`1` — принято, `0` — точка не writable или не найдена).
 

@@ -7,7 +7,7 @@ export const VUESP_CONFIG = {
     "name": "vuesp.kc868-a6",
     "board": "esp32",
     "buildProfile": "standard",
-    "firmwareVersion": "6.2.0",
+    "firmwareVersion": "6.3.0",
     "deviceName": "vuesp.kc868-a6"
   },
   "features": {
@@ -212,35 +212,38 @@ export const VUESP_CONFIG = {
         "requires": null
       },
       {
-        "id": 5,
-        "name": "modbus",
-        "args": [],
-        "params": 0,
-        "description": "Modbus event",
-        "requires": null
-      },
-      {
         "id": 20,
-        "name": "modbus_slave_read",
+        "name": "modbus_read",
         "args": [
           "address",
           "count",
           "fc"
         ],
         "params": 3,
-        "description": "slave bank read",
+        "description": "bank read / master poll update",
         "requires": null
       },
       {
         "id": 21,
-        "name": "modbus_slave_write",
+        "name": "modbus_write",
         "args": [
           "address",
           "count",
           "fc"
         ],
         "params": 3,
-        "description": "slave bank write",
+        "description": "bank write / master write ack",
+        "requires": null
+      },
+      {
+        "id": 22,
+        "name": "modbus_error",
+        "args": [
+          "address",
+          "error"
+        ],
+        "params": 2,
+        "description": "master poll or write failure",
         "requires": null
       }
     ],
@@ -309,48 +312,39 @@ export const VUESP_CONFIG = {
         "requires": null
       },
       {
-        "id": 4,
-        "name": "var",
-        "minArgs": 1,
-        "maxArgs": 2,
-        "ret": "float",
-        "description": "Modbus variable",
-        "requires": null
-      },
-      {
-        "id": 5,
-        "name": "modbus",
-        "minArgs": 2,
-        "maxArgs": 3,
-        "ret": "float",
-        "description": "Modbus operation",
-        "requires": null
-      },
-      {
         "id": 9,
-        "name": "slaveRead",
+        "name": "mbRead",
         "minArgs": 2,
         "maxArgs": 3,
         "ret": "any",
-        "description": "read slave bank value",
+        "description": "read bank or system register",
         "requires": null
       },
       {
         "id": 10,
-        "name": "slaveWrite",
+        "name": "mbWrite",
         "minArgs": 3,
         "maxArgs": 4,
         "ret": "int",
-        "description": "write slave bank value",
+        "description": "write bank or queue master point",
         "requires": null
       },
       {
         "id": 11,
-        "name": "slaveWritable",
+        "name": "mbWritable",
         "minArgs": 2,
         "maxArgs": 3,
         "ret": "int",
-        "description": "allow slave bank writes",
+        "description": "allow bank writes",
+        "requires": null
+      },
+      {
+        "id": 12,
+        "name": "mbQuality",
+        "minArgs": 1,
+        "maxArgs": 1,
+        "ret": "int",
+        "description": "point quality by address",
         "requires": null
       }
     ]

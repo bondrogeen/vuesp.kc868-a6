@@ -53,9 +53,9 @@ static const vuesp::bytecode::EventSpec kScriptEvents[] = {
     {7, "port_c", 3, "gpio,value,count", "input click"},
     {8, "port_l", 2, "gpio,value", "input long press"},
     {9, "port_r", 2, "gpio,value", "input hold repeat"},
-    {5, "modbus", 0, "", "Modbus event"},
-    {20, "modbus_slave_read", 3, "address,count,fc", "slave bank read"},
-    {21, "modbus_slave_write", 3, "address,count,fc", "slave bank write"},
+    {20, "modbus_read", 3, "address,count,fc", "bank read / master poll update"},
+    {21, "modbus_write", 3, "address,count,fc", "bank write / master write ack"},
+    {22, "modbus_error", 2, "address,error", "master poll or write failure"},
 };
 
 static const vuesp::bytecode::FunctionSpec kScriptFunctions[] = {
@@ -66,11 +66,10 @@ static const vuesp::bytecode::FunctionSpec kScriptFunctions[] = {
     {8, "udpData", 1, 1, vuesp::bytecode::VALUE_ANY, "read UDP payload"},
     {14, "ds", 1, 1, vuesp::bytecode::VALUE_FLOAT, "Dallas temperature"},
     {15, "dsCount", 0, 0, vuesp::bytecode::VALUE_UINT, "Dallas sensor count"},
-    {4, "var", 1, 2, vuesp::bytecode::VALUE_FLOAT, "Modbus variable"},
-    {5, "modbus", 2, 3, vuesp::bytecode::VALUE_FLOAT, "Modbus operation"},
-    {9, "slaveRead", 2, 3, vuesp::bytecode::VALUE_ANY, "read slave bank value"},
-    {10, "slaveWrite", 3, 4, vuesp::bytecode::VALUE_INT, "write slave bank value"},
-    {11, "slaveWritable", 2, 3, vuesp::bytecode::VALUE_INT, "allow slave bank writes"},
+    {9, "mbRead", 2, 3, vuesp::bytecode::VALUE_ANY, "read bank or system register"},
+    {10, "mbWrite", 3, 4, vuesp::bytecode::VALUE_INT, "write bank or queue master point"},
+    {11, "mbWritable", 2, 3, vuesp::bytecode::VALUE_INT, "allow bank writes"},
+    {12, "mbQuality", 1, 1, vuesp::bytecode::VALUE_INT, "point quality by address"},
 };
 
 static const uint8_t kScriptEventCount =

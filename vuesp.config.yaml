@@ -10,7 +10,7 @@ project:
   board: esp32
   buildProfile: standard
   # firmwareVersion/deviceName feed the generated [common] section and build flags.
-  firmwareVersion: "6.2.0"
+  firmwareVersion: "6.3.0"
   deviceName: "vuesp.kc868-a6"
 
 features:

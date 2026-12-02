@@ -1,11 +1,12 @@
 import { defineStore } from 'pinia';
 import { useWebSocket } from '@/stores/WebSocket';
 import { KEY } from '@/generated/protocol';
-import type { TKey } from '@/generated/protocol';
+import type { IModbusBank, TKey } from '@/generated/protocol';
 import { useAppStore } from './AppStore.ts';
 
 import type { TMessage } from '@/types';
 import type { IWebSocketStore, IPort, IDallas, IProgress, IMessage, IDiscovery, IInfo, IDevice, IBuffer, IEvent, IModbus, IModbusProfile, IModbusRaw, IModbusVarView, ISerialPort, ISettings } from '@/types';
+import { decodeCells, mbRegisters } from '@/utils/modbusCodec';
 
 const initialState = (): IWebSocketStore => ({
   main: {
@@ -37,7 +38,7 @@ const initialState = (): IWebSocketStore => ({
       ethSpeed: 0,
       ethIp: [0, 0, 0, 0],
     },
-    device: { command: 0, input: 0, output: 255, analog: 0, now: 0, list: 0, message: '' },
+    device: { command: 0, input: 0, output: 0, analog: 0, now: 0, list: 0, message: '' },
     serialport: {
       command: 0,
       status: 0,
@@ -73,26 +74,20 @@ const initialState = (): IWebSocketStore => ({
       lastError: 0,
       requests: 0,
       errors: 0,
-      varCount: 0,
-      reserved: [0, 0, 0],
-      updated: 0,
       point: 0,
       ok: 0,
       pad: [0, 0],
       value: 0,
       text: '',
-      vars: [],
     },
     modbusProfile: {
       command: 0,
       version: 1,
       deviceCount: 0,
       pointCount: 0,
-      varCount: 0,
-      reserved: 0,
+      reserved: [0, 0],
       devices: [],
       points: [],
-      vars: [],
     },
     modbusRaw: {
       command: 0,
@@ -110,6 +105,7 @@ const initialState = (): IWebSocketStore => ({
       elapsed: 0,
     },
     vars: {},
+    bank: {},
     dallas: {},
     discovery: {},
     slots: {},
@@ -177,50 +173,73 @@ export const useWebSocketStore = defineStore('webSocketStore', {
     },
     SET_MODBUS(value: IModbus) {
       this.main.modbus = value;
+    },
 
-      const profile = this.main.modbusProfile;
-      if (!profile.varCount) return;
-
-      const vars = { ...this.main.vars };
-      for (let i = 0; i < value.varCount && i < profile.varCount; i++) {
-        const def = profile.vars[i];
-        const live = value.vars[i];
-        if (!def?.id || !live) continue;
-        vars[def.id] = {
-          id: def.id,
-          name: def.name,
-          type: def.type,
-          unit: def.unit,
-          decimals: def.decimals,
-          value: live.value,
-          text: live.text,
-          quality: live.quality,
-          updated: value.updated,
-        };
+    SET_MODBUSBANK(value: IModbusBank) {
+      const bank = { ...this.main.bank };
+      for (let i = 0; i < value.count && i < value.cells.length; i++) {
+        bank[value.start + i] = value.cells[i];
       }
-      this.main.vars = vars;
+      this.main.bank = bank;
+      this.applyBankRange(value.start, value.count, value.quality);
     },
     SET_MODBUSRAW(value: IModbusRaw) {
       this.main.modbusRaw = value;
     },
     SET_MODBUSPROFILE(value: IModbusProfile) {
       this.main.modbusProfile = value;
+      this.rebuildVars();
+    },
 
+    applyBankRange(start: number, count: number, quality: number) {
+      const profile = this.main.modbusProfile;
+      const vars = { ...this.main.vars };
+      const now = Math.floor(Date.now() / 1000);
+
+      for (let i = 0; i < profile.pointCount; i++) {
+        const point = profile.points[i];
+        const width = mbRegisters(point.type, point.registers);
+        if (start >= point.local + width || point.local >= start + count) continue;
+
+        const cells: number[] = [];
+        for (let r = 0; r < width; r++) cells.push(this.main.bank[point.local + r] ?? 0);
+        const decoded = decodeCells(point, cells);
+        vars[point.id] = {
+          id: point.id,
+          name: point.name,
+          type: point.type,
+          unit: point.unit,
+          decimals: point.decimals,
+          value: decoded.value,
+          text: decoded.text,
+          quality,
+          updated: now,
+        };
+      }
+      this.main.vars = vars;
+    },
+
+    rebuildVars() {
+      const profile = this.main.modbusProfile;
       const vars: Record<string, IModbusVarView> = {};
-      for (let i = 0; i < value.varCount; i++) {
-        const def = value.vars[i];
-        const live = this.main.modbus.vars[i];
-        if (!def?.id) continue;
-        vars[def.id] = {
-          id: def.id,
-          name: def.name,
-          type: def.type,
-          unit: def.unit,
-          decimals: def.decimals,
-          value: live?.value ?? 0,
-          text: live?.text ?? '',
-          quality: live?.quality ?? 1,
-          updated: this.main.modbus.updated,
+      const now = Math.floor(Date.now() / 1000);
+
+      for (let i = 0; i < profile.pointCount; i++) {
+        const point = profile.points[i];
+        const width = mbRegisters(point.type, point.registers);
+        const cells: number[] = [];
+        for (let r = 0; r < width; r++) cells.push(this.main.bank[point.local + r] ?? 0);
+        const decoded = decodeCells(point, cells);
+        vars[point.id] = {
+          id: point.id,
+          name: point.name,
+          type: point.type,
+          unit: point.unit,
+          decimals: point.decimals,
+          value: decoded.value,
+          text: decoded.text,
+          quality: 1,
+          updated: now,
         };
       }
       this.main.vars = vars;
@@ -280,6 +299,9 @@ export const useWebSocketStore = defineStore('webSocketStore', {
           return;
         case KEY.MODBUSRAW:
           this.SET_MODBUSRAW(object);
+          return;
+        case KEY.MODBUSBANK:
+          this.SET_MODBUSBANK(object);
           return;
         case KEY.BUFFER:
           this.SET_BUFFER(object);

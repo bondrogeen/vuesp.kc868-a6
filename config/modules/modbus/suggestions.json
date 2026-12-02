@@ -1,23 +1,30 @@
 [
   {
-    "label": "slaveRead",
+    "label": "mbRead",
     "type": "func",
-    "insert": "slaveRead(${0}, ${1})",
-    "detail": "slaveRead(address, type, count?) => any",
-    "description": "Read slave bank value."
+    "insert": "mbRead(${0}, ${1})",
+    "detail": "mbRead(address, type, count?) => any",
+    "description": "Read bank or system register."
   },
   {
-    "label": "slaveWrite",
+    "label": "mbWrite",
     "type": "func",
-    "insert": "slaveWrite(${0}, ${1}, ${2})",
-    "detail": "slaveWrite(address, type, value, count?) => int",
-    "description": "Write slave bank value."
+    "insert": "mbWrite(${0}, ${1}, ${2})",
+    "detail": "mbWrite(address, type, value, count?) => int",
+    "description": "Write bank or queue master point."
   },
   {
-    "label": "slaveWritable",
+    "label": "mbWritable",
     "type": "func",
-    "insert": "slaveWritable(${0}, ${1})",
-    "detail": "slaveWritable(start, count, enabled?) => int",
-    "description": "Allow Modbus writes to bank."
+    "insert": "mbWritable(${0}, ${1})",
+    "detail": "mbWritable(start, count, enabled?) => int",
+    "description": "Allow bank writes."
+  },
+  {
+    "label": "mbQuality",
+    "type": "func",
+    "insert": "mbQuality(${0})",
+    "detail": "mbQuality(address) => int",
+    "description": "Point quality by address."
   }
 ]

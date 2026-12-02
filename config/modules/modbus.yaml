@@ -35,46 +35,40 @@ web:
 
 script:
   events:
-    - id: 5
-      name: modbus
-      args: []
-      description: Modbus event
     - id: 20
-      name: modbus_slave_read
+      name: modbus_read
       args: [address, count, fc]
-      description: slave bank read
+      description: bank read / master poll update
     - id: 21
-      name: modbus_slave_write
+      name: modbus_write
       args: [address, count, fc]
-      description: slave bank write
+      description: bank write / master write ack
+    - id: 22
+      name: modbus_error
+      args: [address, error]
+      description: master poll or write failure
   functions:
-    - id: 4
-      name: var
-      minArgs: 1
-      maxArgs: 2
-      ret: float
-      description: Modbus variable
-    - id: 5
-      name: modbus
-      minArgs: 2
-      maxArgs: 3
-      ret: float
-      description: Modbus operation
     - id: 9
-      name: slaveRead
+      name: mbRead
       minArgs: 2
       maxArgs: 3
       ret: any
-      description: read slave bank value
+      description: read bank or system register
     - id: 10
-      name: slaveWrite
+      name: mbWrite
       minArgs: 3
       maxArgs: 4
       ret: int
-      description: write slave bank value
+      description: write bank or queue master point
     - id: 11
-      name: slaveWritable
+      name: mbWritable
       minArgs: 2
       maxArgs: 3
       ret: int
-      description: allow slave bank writes
+      description: allow bank writes
+    - id: 12
+      name: mbQuality
+      minArgs: 1
+      maxArgs: 1
+      ret: int
+      description: point quality by address

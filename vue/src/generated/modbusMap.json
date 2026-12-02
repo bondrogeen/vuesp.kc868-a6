@@ -183,8 +183,8 @@
       "label": "modbus.kcRawOutput"
     }
   ],
-  "slave": {
+  "bank": {
     "start": 100,
-    "count": 32
+    "count": 128
   }
 }

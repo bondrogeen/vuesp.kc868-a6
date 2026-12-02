@@ -27,6 +27,7 @@ enum key : uint8_t {
   KEY_SCRIPTCMD = 18,
   KEY_SCRIPTSTATUS = 19,
   KEY_SERIALPORT = 20,
+  KEY_MODBUSBANK = 21,
   KEY_END
 };
 
@@ -90,8 +91,7 @@ enum portMode : uint16_t {
 
 enum modbusLimits : uint16_t {
   MODBUS_DEVICES_MAX = 8,
-  MODBUS_POINTS_MAX = 64,
-  MODBUS_VARS_MAX = 32
+  MODBUS_POINTS_MAX = 64
 };
 
 #pragma pack(push, 1)
@@ -286,15 +286,6 @@ struct SerialPort {
   uint8_t tx[128];
 };
 
-struct ModbusVarValue {
-  uint8_t var;
-  uint8_t quality;
-  uint8_t flags;
-  uint8_t reserved;
-  double value;
-  char text[16];
-};
-
 struct ModbusDevice {
   char id[12];
   char name[20];
@@ -311,6 +302,7 @@ struct ModbusPoint {
   char name[20];
   uint8_t fc;
   uint16_t address;
+  uint16_t local;
   uint8_t type;
   uint8_t flags;
   uint8_t registers;
@@ -318,18 +310,6 @@ struct ModbusPoint {
   float scale;
   float offset;
   char unit[8];
-  uint8_t var;
-};
-
-struct ModbusVar {
-  char id[16];
-  char name[20];
-  uint8_t type;
-  uint8_t flags;
-  char unit[8];
-  uint8_t decimals;
-  uint8_t point;
-  char source[32];
 };
 
 struct ModbusProfile {
@@ -338,11 +318,18 @@ struct ModbusProfile {
   uint16_t version;
   uint8_t deviceCount;
   uint8_t pointCount;
-  uint8_t varCount;
-  uint8_t reserved;
+  uint8_t reserved[2];
   ModbusDevice devices[MODBUS_DEVICES_MAX];
   ModbusPoint points[MODBUS_POINTS_MAX];
-  ModbusVar vars[MODBUS_VARS_MAX];
+};
+
+struct ModbusBank {
+  uint8_t key;
+  uint8_t command;
+  uint16_t start;
+  uint8_t count;
+  uint8_t quality;
+  uint16_t cells[16];
 };
 
 struct ModbusRaw {
@@ -380,15 +367,11 @@ struct Modbus {
   uint8_t lastError;
   uint32_t requests;
   uint32_t errors;
-  uint8_t varCount;
-  uint8_t reserved[3];
-  uint32_t updated;
   uint8_t point;
   uint8_t ok;
   uint8_t pad[2];
   double value;
   char text[16];
-  ModbusVarValue vars[MODBUS_VARS_MAX];
 };
 
 // vuesp-struct matches KEY_SCRIPTCMD to the struct name case-insensitively,
