@@ -126,10 +126,16 @@ static void scanWiFiStart() {
   if (scanPending) return;
 
 #if defined(ESP32)
+  // Scanning is not available without a STA interface. Enable AP+STA so the
+  // setup page can list networks even when Wi-Fi is in AP or NULL mode.
+  const auto mode = WiFi.getMode();
+  if (mode != WIFI_MODE_STA && mode != WIFI_MODE_APSTA) WiFi.mode(WIFI_MODE_APSTA);
   // max_ms_per_chan × 20 = core scan timeout; the default 300 ms gives 6 s,
   // which is too short for a busy 2.4 GHz band.
   const int started = WiFi.scanNetworks(true, false, false, 1000);
 #else
+  const auto mode = WiFi.getMode();
+  if (mode != WIFI_STA && mode != WIFI_AP_STA) WiFi.mode(WIFI_AP_STA);
   const int started = WiFi.scanNetworks(true);
 #endif
   if (started == WIFI_SCAN_RUNNING || started >= 0) {

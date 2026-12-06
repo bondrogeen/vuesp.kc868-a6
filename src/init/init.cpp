@@ -115,6 +115,11 @@ void initWiFi() {
     }
     if (settings.wifiMode == WIFI_STA) WiFi.begin(settings.wifiSsid, settings.wifiPass);
     if (settings.wifiMode == WIFI_AP) WiFi.softAP(settings.wifiSsid, settings.wifiPass);
+    if (settings.wifiMode == WIFI_AP_STA) {
+      // Keep the setup AP alive and connect to the configured STA network.
+      WiFi.softAP("", "");
+      if (settings.wifiSsid[0]) WiFi.begin(settings.wifiSsid, settings.wifiPass);
+    }
   }
 }
 

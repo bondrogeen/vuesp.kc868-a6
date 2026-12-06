@@ -6,6 +6,6 @@
 // vuesp.config.yaml and arrive through this generated header.
 #include "../generated/vuespConfig.h"
 
-#define DEF_WIFI_MODE WIFI_AP
+#define DEF_WIFI_MODE WIFI_AP_STA
 
 #define DEF_HIDE_PASS "********"
