@@ -1,4 +1,4 @@
-import type { CapabilityManifest } from '@/lib/script';
+import type { CapabilityManifest } from 'vuesp-components/script/core';
 import type { IScriptListItem } from '@/types';
 import { toArrayBuffer } from '@/utils/scriptStudio';
 

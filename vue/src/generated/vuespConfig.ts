@@ -7,7 +7,7 @@ export const VUESP_CONFIG = {
     "name": "vuesp.kc868-a6",
     "board": "esp32",
     "buildProfile": "standard",
-    "firmwareVersion": "6.3.0",
+    "firmwareVersion": "6.8.0",
     "deviceName": "vuesp.kc868-a6"
   },
   "features": {

@@ -47,6 +47,10 @@
   "on": "ON",
   "off": "OFF",
   "system": "System",
+  "settings": {
+    "auth": "Authentication",
+    "system": "System"
+  },
   "used": "Used",
   "available": "Available",
   "total": "Total",
@@ -149,6 +153,13 @@
   },
   "modbus": {
     "role": "Mode",
+    "baudRate": "Baud rate",
+    "stopBits": "Stop bits",
+    "txPin": "TX pin",
+    "rxPin": "RX pin",
+    "dePin": "DE pin",
+    "settingsAria": "Address, baud, role, errors",
+    "deAutoShort": "DE -1 — auto-direction",
     "off": "Off",
     "address": "Address",
     "parity": "Parity",
@@ -280,6 +291,7 @@
     "local": "Bank address"
   },
   "scriptStudio": {
+    "stack": "Stack",
     "id": "Name",
     "newScript": "New script",
     "editName": "Edit",
@@ -340,7 +352,7 @@
     "logEmpty": "No logs",
     "vmScripts": "VM scripts",
     "vmUnavailable": "VM unavailable",
-    "vmUnavailableHint": "The firmware was built without ENABLE_BYTECODE_VM. Save and run are disabled.",
+    "vmUnavailableHint": "The script module is disabled in the firmware or the VM is unavailable. Save and run are disabled.",
     "nameHint": "1–15 chars: a-z, 0-9, _ and -, first is a letter or _",
     "nameTaken": "A script with this name already exists"
   },

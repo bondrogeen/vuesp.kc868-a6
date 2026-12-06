@@ -1,13 +1,16 @@
 import type { IDashboardItem, IDialog, IMenuItem, INotification, IPackage, ISuggestion } from 'vuesp-components/types';
 import type { IDallas, IDevice, IDiscovery, IEvent, IInfo, IBuffer, IMessage, IModbus, IModbusProfile, IModbusRaw, IPort, IProgress, ISerialPort, ISettings, TKey } from '@/generated/protocol';
-import type { IScriptConstants } from '@/lib/script/types';
+import type { IScriptConstants } from 'vuesp-components/script/core';
 
 export type { TMessage } from '@/generated/protocol';
 
 export type TSend = (key: TKey | number, object?: object) => void;
 
 
+import type { IModbusMap } from 'vuesp-components/device';
+
 export interface IAppStore {
+  modbusMap: IModbusMap | null;
   menu: IMenuItem[];
   dashboard: IDashboardItem[];
   suggestions: ISuggestion[];

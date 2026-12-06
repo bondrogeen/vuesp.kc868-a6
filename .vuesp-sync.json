@@ -5,5 +5,11 @@
     "vue/scripts",
     "vue/package.json",
     "vue/vite.config.ts"
-  ]
+  ],
+  "exclude": [
+    "vue/package.json",
+    "vue/src/generated"
+  ],
+  "ref": "master",
+  "commit": "5938d4aaab4ecc1f0b12bf15fff5bdd337e677dd"
 }

@@ -1,8 +1,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import type { Ref } from 'vue';
 import { event } from '@/assets/js/';
-import { decompile, disassemble } from '@/lib/script';
-import type { CapabilityManifest } from '@/lib/script';
+import { decompile, disassemble } from 'vuesp-components/script/core';
+import type { CapabilityManifest } from 'vuesp-components/script/core';
 import { SCRIPTACT, SCRIPTRES } from '@/generated/protocol';
 import type { IScriptListItem, IScriptPayload, IScriptStatus } from '@/types';
 import { getScriptResultName } from '@/utils/scriptStudio';

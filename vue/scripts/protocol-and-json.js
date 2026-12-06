@@ -13,6 +13,7 @@ const pathTs = normalize(join(cwd, 'src/generated/protocol.ts'));
 const pathHeader = normalize(join(cwd, '../src/const/protocol.generated.h'));
 const pathLocaleSections = normalize(join(cwd, 'src/generated/localeSections.json'));
 const pathDashboardTypes = normalize(join(cwd, 'src/generated/dashboardTypes.json'));
+const pathModbusMap = normalize(join(cwd, 'src/generated/modbusMap.json'));
 
 const mergeJsonFiles = async (path) => {
   const items = await fs.readdir(path);
@@ -263,6 +264,19 @@ const filterDashboard = async (data) => {
 
 const pathResolved = normalize(join(cwd, '../config/project.resolved.json'));
 
+const attachModbusMap = async (data) => {
+  try {
+    const resolved = JSON.parse(await fs.readFile(pathResolved, 'utf8'));
+    if (!resolved?.features?.modbus) {
+      delete data.modbusMap;
+      return;
+    }
+    data.modbusMap = JSON.parse(await fs.readFile(pathModbusMap, 'utf8'));
+  } catch {
+    delete data.modbusMap;
+  }
+};
+
 const mergeModuleScriptFiles = async (data) => {
   let resolved;
   try {
@@ -297,6 +311,7 @@ const run = async () => {
   const protocol = parseProtocol(source, { file: 'src/const/protocol.h' });
   const dataJson = await mergeJsonFiles(pathJson);
   await mergeModuleScriptFiles(dataJson);
+  await attachModbusMap(dataJson);
   validateConstants(dataJson.constants);
   await filterLocales(dataJson);
   await filterDashboard(dataJson);

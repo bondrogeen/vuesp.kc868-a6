@@ -22,19 +22,19 @@
     "rtc"
   ],
   "firmware": {
-    "version": "6.3.0",
+    "version": "6.8.0",
     "board": "esp32"
   },
   "links": {
     "docs": "https://github.com/bondrogeen/vuesp.kc868-a6/blob/master/DOCS.md"
   },
   "license": "MIT",
+  "ownerVerify": "vuesp-verify-37ac4e0bdd8794d4adf35eae10dd8299",
   "createdWith": "vuesp-create@1.1.1",
   "createdAt": "2026-11-09T01:09:04+03:00",
   "template": {
     "source": "github:bondrogeen/vuesp",
     "ref": "master",
-    "commit": "4b8a7c6b350d6b201f036eebd9d9692aea01545a"
-  },
-  "ownerVerify": "vuesp-verify-37ac4e0bdd8794d4adf35eae10dd8299"
+    "commit": "5938d4aaab4ecc1f0b12bf15fff5bdd337e677dd"
+  }
 }

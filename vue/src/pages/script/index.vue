@@ -15,8 +15,10 @@ import {
   VIcon,
 } from 'vuesp-components/components';
 
-import BytecodeEditor from '@/components/BytecodeEditor.vue';
+import { BytecodeEditor } from 'vuesp-components/script';
 
+import { configureScriptCore } from 'vuesp-components/script/core';
+import { EVENT_ARG_NAMES } from '@/scriptProfile';
 import { useLocale } from '@/composables/useLocale';
 import { CMD, KEY } from '@/generated/protocol';
 import { useStore } from '@/composables/useStore';
@@ -25,7 +27,7 @@ import { useBytecodeScripts } from '@/composables/script/useBytecodeScripts';
 import { useLogs } from '@/composables/script/useLogs';
 import { useProjectConfig } from '@/composables/useProjectConfig';
 import type { IRuntimeMetric, IScriptListItem } from '@/types';
-import type { IArgumentCompletion, IArgumentValue } from '@/lib/script/editor';
+import type { IArgumentCompletion, IArgumentValue } from 'vuesp-components/script/core';
 import {
   SCRIPT_STATE,
   downloadBlob,
@@ -45,6 +47,8 @@ const { logs } = useLogs(wsMessage);
 const projectConfig = useProjectConfig();
 
 const { manifest, result, isVmAvailable, diagnostics, hex, stackMax, byteCount, loadCapabilities, compileSource, resetResult, getSourceLines } = useBytecodeCompile(constants);
+
+watch(manifest, value => configureScriptCore({ manifest: value, eventArgNames: EVENT_ARG_NAMES }), { immediate: true });
 
 const { scripts, runtime, isBusy, onRefresh, onSave, onRemove, onRun, onStop, onStopAll, onLoad } = useBytecodeScripts(manifest);
 
@@ -543,6 +547,7 @@ onMounted(async () => {
       :line-count="lineCount"
       :byte-count="byteCount"
       :stack-max="stackMax"
+      :t="$t"
       @save="onSaveScript(false)"
       @run="onRunShortcut"
     />

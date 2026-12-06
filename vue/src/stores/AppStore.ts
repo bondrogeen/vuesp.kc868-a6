@@ -10,6 +10,7 @@ const initialState = (): IAppStore => ({
   dialog: { value: false },
   suggestions: [],
   constants: { items: {}, args: {} },
+  modbusMap: null,
   menu: [],
   dashboard: [],
   dialogInfo: isNewVersion(),

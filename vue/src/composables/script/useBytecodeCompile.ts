@@ -1,7 +1,8 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import type { Ref } from 'vue';
-import type { CompileResult, CapabilityManifest, IConstantSpec, IScriptConstants, TConstantType } from '@/lib/script';
-import { compile, DEFAULT_MANIFEST } from '@/lib/script';
+import type { CompileResult, CapabilityManifest, IConstantSpec, IScriptConstants, TConstantType } from 'vuesp-components/script/core';
+import { compile } from 'vuesp-components/script/core';
+import { DEFAULT_MANIFEST } from '@/scriptProfile';
 import { useBytecodeApi } from './useBytecodeApi';
 import { hexDump } from '@/utils/scriptStudio';
 
