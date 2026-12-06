@@ -49,6 +49,7 @@ static const vuesp::bytecode::EventSpec kScriptEvents[] = {
     {2, "btn_c", 3, "gpio,value,count", "button click"},
     {3, "btn_l", 2, "gpio,value", "button long press"},
     {4, "btn_r", 2, "gpio,value", "button hold repeat"},
+    {5, "port", 2, "gpio,value", "input state"},
     {6, "time", 2, "hours,minutes", "uptime clock"},
     {7, "port_c", 3, "gpio,value,count", "input click"},
     {8, "port_l", 2, "gpio,value", "input long press"},

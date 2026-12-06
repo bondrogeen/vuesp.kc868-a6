@@ -4,7 +4,7 @@ export const PROTOCOL_VERSION = 2;
 
 export const ENUMS = {
   KEY: { INIT: 0, SETTINGS: 1, INFO: 2, PING: 3, SCAN: 4, PROGRESS: 5, FILES: 6, REBOOT: 7, EVENT: 8, PORT: 9, MESSAGE: 10, DALLAS: 11, BUFFER: 12, DEVICE: 13, DISCOVERY: 14, MODBUS: 15, MODBUSPROFILE: 16, MODBUSRAW: 17, SCRIPTCMD: 18, SCRIPTSTATUS: 19, SERIALPORT: 20, MODBUSBANK: 21 },
-  CMD: { NONE: 0, GET: 1, SET: 2, GET_ALL: 3, CHANGE: 4, RESTORE: 5, READ: 6, WRITE: 7, SAVE: 254 },
+  CMD: { NONE: 0, GET: 1, SET: 2, GET_ALL: 3, CHANGE: 4, RESTORE: 5, READ: 6, WRITE: 7, INPUTS: 8, SAVE: 254 },
   SCRIPTACT: { STATUS: 0, RUN: 1, STOP: 2, STOP_ALL: 3, REMOVE: 4, SAVE: 5 },
   SCRIPTRES: { OK: 0, NOT_FOUND: 1, INVALID: 2, BUSY: 3, IO: 4, CRC: 5, VERIFY: 6, NO_SPACE: 7, NO_CACHE: 8 },
   SCRIPT: { STATE_ACTIVE: 1, STATE_LOADED: 2, STATE_ERROR: 4, STATE_BOOT: 8 },
@@ -177,6 +177,7 @@ export const STRUCTS = {
     { name: 'now', type: 'uint32_t' },
     { name: 'list', type: 'uint32_t' },
     { name: 'message', type: 'char', dimensions: [32] },
+    { name: 'inputButtons', type: 'uint32_t' },
   ],
   SerialPort: [
     { name: 'key', type: 'uint8_t' },
@@ -461,6 +462,7 @@ export interface IDevice {
   now: number;
   list: number;
   message: string;
+  inputButtons: number;
 }
 
 export interface ISerialPort {

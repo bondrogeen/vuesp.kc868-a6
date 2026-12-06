@@ -167,6 +167,17 @@ export const VUESP_CONFIG = {
         "requires": null
       },
       {
+        "id": 5,
+        "name": "port",
+        "args": [
+          "gpio",
+          "value"
+        ],
+        "params": 2,
+        "description": "input state",
+        "requires": null
+      },
+      {
         "id": 6,
         "name": "time",
         "args": [

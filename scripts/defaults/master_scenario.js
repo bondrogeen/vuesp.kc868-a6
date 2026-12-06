@@ -15,8 +15,8 @@ on('time', (hours, minutes) => {
   log('master', mbRead(110, DEF_MB_U16), mbRead(116, DEF_MB_U16), mbRead(117, DEF_MB_U16));
 });
 
-on('port_c', (pin, value, count) => {
-  if (pin == 0) {
+on('port', (pin, value) => {
+  if (pin == 0 && value == 0) {
     $u0 = mbRead(117, DEF_MB_U16) & 1;
     mbWrite(120, DEF_MB_U16, $u0 ? 0 : 1);
     log('cmd1', $u0 ? 0 : 1);

@@ -1,4 +1,5 @@
 #include "./device.h"
+#include "./input.h"
 
 #include "../config/ConfigStore.h"
 #include "../const/features.h"
@@ -14,29 +15,14 @@ UnixTime stamp(0);
 
 Buffer myBuffer = {KEY_BUFFER};
 
-// key, command, input, output, analog, now, list, message
-Device device = {KEY_DEVICE, 0, 0, 0, 100, 1760640900, 2, "text"};
+// key, command, input, output, analog, now, list, message, inputButtons
+Device device = {KEY_DEVICE, 0, 0, 0, 100, 1760640900, 2, "text", 0};
 
 uint32_t lastTimeDevice = 0;
 uint32_t lastTimeInfo = 0;
 uint32_t lastLoopInput = 0;
 
-struct PortDevice {
-  uint8_t isPressed;
-  uint8_t count;
-  uint8_t value;
-  uint8_t valueOld;
-  uint32_t pressStart;
-};
-
-PortDevice portsDevice[PORTS_LEN] = {
-    {0, 0, 0, 0, 0},
-    {0, 0, 0, 0, 0},
-    {0, 0, 0, 0, 0},
-    {0, 0, 0, 0, 0},
-    {0, 0, 0, 0, 0},
-    {0, 0, 0, 0, 0},
-};
+InputState inputStates[PORTS_LEN];
 
 // Function ids come from vuesp.config.yaml (script.functions).
 static constexpr uint8_t kFunctionInput = 6;
@@ -44,10 +30,24 @@ static constexpr uint8_t kFunctionOutput = 7;
 static constexpr uint8_t kRelayMask = 0x3F;
 
 void onWsEventDevice(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task) {
+  (void)clientId;
   AwsFrameInfo* info = (AwsFrameInfo*)arg;
-  if (task == KEY_DEVICE && info->len == sizeof(device)) {
-    memcpy(&device, data, sizeof(device));
+  if (task != KEY_DEVICE || info->len != sizeof(device) || len < sizeof(device)) return;
+
+  Device incoming;
+  memcpy(&incoming, data, sizeof(device));
+
+  if (incoming.command == CMD_INPUTS) {
+    device.inputButtons = incoming.inputButtons;
+    device.command = CMD_INPUTS;
+    return;
   }
+
+  // A blank KEY_DEVICE request (for example, after page load) must not reset
+  // the input button mask; it is changed only through CMD_INPUTS.
+  const uint32_t inputButtons = device.inputButtons;
+  memcpy(&device, data, sizeof(device));
+  device.inputButtons = inputButtons;
 }
 
 void onSendDevice() {
@@ -129,49 +129,43 @@ void getData() {
   getDate();
 }
 
-void loopInput(uint32_t now) {
-  for (int i = 0; i < PORTS_LEN; i++) {
-    const uint32_t time = now - portsDevice[i].pressStart;
-
-    if (time > REPEAT_START_TIME) {
-      if (portsDevice[i].isPressed && portsDevice[i].count == 1) {
+static void inputEvent(uint8_t index, uint8_t type, uint8_t value, uint8_t count) {
 #if VUESP_SCRIPT
-        bytecodeService.vm().emitEvent("port_r", 2, i, portsDevice[i].value);
-#endif
-      } else {
-        portsDevice[i].count = 0;
-      }
-    }
-    if (time > LONG_PRESS_TIME && time < REPEAT_START_TIME) {
-      if (!portsDevice[i].isPressed && portsDevice[i].count == 1) {
-#if VUESP_SCRIPT
-        bytecodeService.vm().emitEvent("port_l", 2, i, portsDevice[i].value);
-#endif
-        portsDevice[i].count = 0;
-      }
-    }
-    if (time > CLICK_WINDOW) {
-      if (!portsDevice[i].isPressed && portsDevice[i].count) {
-#if VUESP_SCRIPT
-        bytecodeService.vm().emitEvent("port_c", 3, i, portsDevice[i].value, portsDevice[i].count);
-#endif
-        portsDevice[i].count = 0;
-      }
-    }
+  switch (type) {
+    case EVENT_CLICK:
+      bytecodeService.vm().emitEvent("port_c", 3, (int32_t)index, (int32_t)value, (int32_t)count);
+      break;
+    case EVENT_LONG_PRESS:
+      bytecodeService.vm().emitEvent("port_l", 2, (int32_t)index, (int32_t)value);
+      break;
+    case EVENT_REPEAT:
+      bytecodeService.vm().emitEvent("port_r", 2, (int32_t)index, (int32_t)value);
+      break;
+    default:
+      break;
   }
+#else
+  (void)index;
+  (void)type;
+  (void)value;
+  (void)count;
+#endif
+}
+
+void loopInput(uint32_t now) {
+  processInputEvents(inputStates, PORTS_LEN, now, inputEvent);
 }
 
 void findPort() {
+  const uint32_t now = millis();
+
   for (uint8_t i = 0; i < PORTS_LEN; i++) {
-    const uint8_t valueNew = (device.input & (1 << i)) != 0;
-    if (portsDevice[i].value != valueNew) {
-      portsDevice[i].isPressed = portsDevice[i].valueOld != valueNew;
-      if (portsDevice[i].isPressed) {
-        portsDevice[i].count++;
-        portsDevice[i].pressStart = millis();
-      }
-      portsDevice[i].value = valueNew;
-    }
+    const uint8_t raw = (device.input >> i) & 1u;
+    if (!updateInputState(inputStates[i], raw, now)) continue;
+
+#if VUESP_SCRIPT
+    bytecodeService.vm().emitEvent("port", 2, (int32_t)i, (int32_t)raw);
+#endif
   }
 }
 
@@ -253,11 +247,8 @@ void setupDevice() {
   getGPIO();
 
   for (uint8_t i = 0; i < PORTS_LEN; i++) {
-    const uint8_t valueNew = (device.input & (1 << i)) != 0;
-    portsDevice[i].value = valueNew;
-    portsDevice[i].valueOld = valueNew;
-    portsDevice[i].count = 0;
-    portsDevice[i].isPressed = 0;
+    initInputState(inputStates[i], (device.input >> i) & 1u);
+    inputStates[i].isButton = (device.inputButtons >> i) & 1u;
   }
 }
 
@@ -301,7 +292,16 @@ void loopDevice(uint32_t now) {
   }
 
   if (tasks[KEY_DEVICE]) {
-    if (device.command == 1) {
+    if (device.command == CMD_INPUTS) {
+      applyInputButtons(inputStates, PORTS_LEN, device.inputButtons);
+      const TConfigStatus status =
+          configStore.write("device", &device, sizeof(device), CONFIG_DEVICE_VERSION);
+#if VUESP_LOG_LEVEL >= 1
+      if (status != TConfigStatus::Ok) {
+        Serial.printf("[config] device write: %d\n", (int)status);
+      }
+#endif
+    } else if (device.command == 1) {
       setDate(device.now);
     } else if (device.command == 2) {
       setOutput();

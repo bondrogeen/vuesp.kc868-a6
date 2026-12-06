@@ -28,6 +28,11 @@
     "description": "Read/write relay."
   },
   {
+    "label": "port",
+    "type": "event",
+    "detail": "input state change<br>$e0=input index:number (0–5)<br>$e1=value:number"
+  },
+  {
     "label": "port_c",
     "type": "event",
     "detail": "click on IN1–IN6<br>$e0=input index:number (0–5)<br>$e1=value:number<br>$e2=count:number"

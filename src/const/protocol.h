@@ -40,6 +40,7 @@ enum cmd : uint8_t {
   CMD_RESTORE = 5,
   CMD_READ = 6,
   CMD_WRITE = 7,
+  CMD_INPUTS = 8,
   CMD_SAVE = 254,
   CMD_END
 };
@@ -266,6 +267,7 @@ struct Device {
   uint32_t now;
   uint32_t list;
   char message[32];
+  uint32_t inputButtons;
 };
 
 struct SerialPort {

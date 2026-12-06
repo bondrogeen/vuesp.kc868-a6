@@ -1,5 +1,11 @@
 // IN1..IN6 events. Relay N follows input N (active low).
+// Requires button mode for the inputs (GPIO page → Inputs → Button).
 // Change the event names or pin indexes after editing the script.
+
+// Raw state change (switch mode). In button mode this fires before port_c/l/r.
+on('port', (pin, value) => {
+  log('state', pin, value);
+});
 
 // Click: toggle the same relay.
 on('port_c', (pin) => {

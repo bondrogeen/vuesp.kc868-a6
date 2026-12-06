@@ -210,6 +210,7 @@ export const installDemoRuntime = (): void => {
 			now,
 			list: 2,
 			message: 'text',
+			inputButtons: 0,
 			...(names.has('pwm') ? { pwm: 128 } : {}),
 		} as Record<string, unknown>,
 		buffer: {
@@ -328,10 +329,15 @@ export const installDemoRuntime = (): void => {
 			case KEY.SETTINGS:
 				send(socket, 'SETTINGS', deviceState.settings);
 				break;
-			case KEY.DEVICE:
+			case KEY.DEVICE: {
+				const object = message.object as { command?: number; inputButtons?: number } | undefined;
+				if (object?.command === CMD.INPUTS) {
+					deviceState.device.inputButtons = object.inputButtons ?? 0;
+				}
 				deviceState.device.now = Math.floor(Date.now() / 1000);
 				send(socket, 'DEVICE', deviceState.device);
 				break;
+			}
 			case KEY.PORT: {
 				const object = (message.object ?? {}) as { command?: number; gpio?: number; value?: number; mode?: number; interrupt?: number; isButton?: number };
 				const command = object.command ?? 0;

@@ -91,6 +91,11 @@
     "empty": "No ports found",
     "emptyHint": "Check the device connection and reload the page.",
     "ports": "{count} port | {count} ports",
+    "inputs": "Inputs",
+    "input": "Input {index}",
+    "switch": "Switch",
+    "inputButtonHint": "Off — switch mode: no click, long press or repeat.",
+    "inputApplyHint": "Changes apply immediately.",
     "mode": {
       "input": "Input without pull-up",
       "inputPullup": "Input with internal pull-up",

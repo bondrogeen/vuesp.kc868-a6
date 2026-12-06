@@ -105,6 +105,10 @@ script:
       name: btn_r
       args: [gpio, value]
       description: button hold repeat
+    - id: 5
+      name: port
+      args: [gpio, value]
+      description: input state
     - id: 6
       name: time
       args: [hours, minutes]

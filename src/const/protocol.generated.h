@@ -133,7 +133,7 @@ static_assert(offsetof(Discovery, empty) == 3, "Discovery.empty: смещени�
 static_assert(offsetof(Discovery, id) == 4, "Discovery.id: смещение не совпадает");
 static_assert(offsetof(Discovery, ip) == 8, "Discovery.ip: смещение не совпадает");
 static_assert(offsetof(Discovery, lastSeen) == 12, "Discovery.lastSeen: смещение не совпадает");
-static_assert(sizeof(Device) == 46, "Device: размер не совпадает с protocol.h");
+static_assert(sizeof(Device) == 50, "Device: размер не совпадает с protocol.h");
 static_assert(offsetof(Device, key) == 0, "Device.key: смещение не совпадает");
 static_assert(offsetof(Device, command) == 1, "Device.command: смещение не совпадает");
 static_assert(offsetof(Device, input) == 2, "Device.input: смещение не совпадает");
@@ -142,6 +142,7 @@ static_assert(offsetof(Device, analog) == 4, "Device.analog: смещение н
 static_assert(offsetof(Device, now) == 6, "Device.now: смещение не совпадает");
 static_assert(offsetof(Device, list) == 10, "Device.list: смещение не совпадает");
 static_assert(offsetof(Device, message) == 14, "Device.message: смещение не совпадает");
+static_assert(offsetof(Device, inputButtons) == 46, "Device.inputButtons: смещение не совпадает");
 static_assert(sizeof(SerialPort) == 280, "SerialPort: размер не совпадает с protocol.h");
 static_assert(offsetof(SerialPort, key) == 0, "SerialPort.key: смещение не совпадает");
 static_assert(offsetof(SerialPort, command) == 1, "SerialPort.command: смещение не совпадает");
