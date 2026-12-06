@@ -24,11 +24,7 @@
 #include "./tasks/tasks.h"
 #include "./webserver/webserver.h"
 
-#if defined(ESP8266)
-uint32_t id = ESP.getChipId();
-#elif defined(ESP32)
 uint32_t id = (uint32_t)(ESP.getEfuseMac() >> 24);
-#endif
 
 uint32_t now;
 uint32_t lastTimeMain;

@@ -17,15 +17,8 @@ void initFS() {
 }
 
 void getInfo(Info* infoFS) {
-#if defined(ESP8266)
-  FSInfo fs_info;
-  LittleFS.info(fs_info);
-  infoFS->totalBytes = fs_info.totalBytes;
-  infoFS->usedBytes = fs_info.usedBytes;
-#elif defined(ESP32)
   infoFS->totalBytes = LittleFS.totalBytes();
   infoFS->usedBytes = LittleFS.usedBytes();
-#endif
   updateEthernetInfo(infoFS);
   return;
 }

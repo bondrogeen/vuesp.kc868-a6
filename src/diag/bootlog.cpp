@@ -6,20 +6,15 @@
 
 #include "../const/define.h"
 
-#if defined(ESP8266)
-extern "C" uint8_t system_upgrade_userbin_check(void);
-#elif defined(ESP32)
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_system.h>
-#endif
 
 static void printFirmware() {
   const uint8_t fw[] = DEF_DEVICE_FIRMWARE;
   Serial.printf("[boot] firmware %u.%u.%u\n", (unsigned)fw[0], (unsigned)fw[1], (unsigned)fw[2]);
 }
 
-#if defined(ESP32)
 static const char* resetReasonName(esp_reset_reason_t reason) {
   switch (reason) {
     case ESP_RST_POWERON:
@@ -63,17 +58,11 @@ static const char* otaStateName(esp_ota_img_states_t state) {
       return "unknown";
   }
 }
-#endif
 
 void bootLog() {
   Serial.println();
   printFirmware();
 
-#if defined(ESP8266)
-  Serial.printf("[boot] reset: %s\n", ESP.getResetReason().c_str());
-  Serial.printf("[boot] info: %s\n", ESP.getResetInfo().c_str());
-  Serial.printf("[boot] userbin: %s\n", system_upgrade_userbin_check() == 0 ? "bin1" : "bin2");
-#elif defined(ESP32)
   const esp_reset_reason_t reason = esp_reset_reason();
   Serial.printf("[boot] reset: %s (%d)\n", resetReasonName(reason), (int)reason);
 
@@ -85,7 +74,6 @@ void bootLog() {
       Serial.printf("[boot] ota state: %s\n", otaStateName(state));
     }
   }
-#endif
 
   Serial.printf("[boot] free heap: %u\n", (unsigned)ESP.getFreeHeap());
 }

@@ -2,10 +2,7 @@
 
 #include <string.h>
 
-#if defined(ARDUINO_ESP32C3_DEV)
-#include "esp_wifi.h"
-#endif
-#if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV)
+#if VUESP_ETHERNET
 #include <ETH.h>
 #endif
 
@@ -40,7 +37,7 @@ Settings settings = {
     DEF_ETH_DNS};
 
 void initEthernet() {
-#if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV)
+#if VUESP_ETHERNET
   if (!settings.ethEnabled) return;
   ETH.begin(ETH_ADDR, ETH_POWER_PIN, ETH_MDC_PIN, ETH_MDIO_PIN, ETH_TYPE, ETH_CLK_MODE);
   if (settings.ethDhcp) {
@@ -54,7 +51,7 @@ void initEthernet() {
 }
 
 void updateEthernetInfo(Info* info) {
-#if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV)
+#if VUESP_ETHERNET
   const bool up = settings.ethEnabled && ETH.linkUp();
   info->ethernet = up ? 1 : 0;
   info->ethSpeed = up ? (uint8_t)ETH.linkSpeed() : 0;
@@ -96,9 +93,6 @@ void WiFiEvent(WiFiEvent_t event) {
 
 void initWiFi() {
   if (settings.wifiMode) {
-#if defined(ARDUINO_ESP32C3_DEV)
-    esp_wifi_set_max_tx_power(WIFI_POWER_8_5dBm);
-#endif
     WiFi.onEvent(WiFiEvent);
     WiFi.setHostname(settings.wifiSsid);
     if (settings.wifiMode == WIFI_STA)

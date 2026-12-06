@@ -131,14 +131,8 @@ void diagFillInfo(Info& info) {
   uint32_t stackFree = 0;
   uint16_t fragmentation = 0;
 
-#if defined(ESP8266)
-  maxBlock = (uint32_t)ESP.getMaxFreeBlockSize();
-  fragmentation = (uint16_t)ESP.getHeapFragmentation();
-  stackFree = (uint32_t)ESP.getFreeContStack();
-#elif defined(ESP32)
   maxBlock = (uint32_t)ESP.getMaxAllocHeap();
   stackFree = (uint32_t)uxTaskGetStackHighWaterMark(NULL);
-#endif
 
   info.freeHeap = freeHeapNow();
   info.maxBlock = maxBlock;

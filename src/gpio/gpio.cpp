@@ -7,24 +7,6 @@
 #include "../runner/bytecode/BytecodeService.h"
 #endif
 
-#if defined(ESP8266)
-Port ports[6] = {
-    {KEY_PORT, 4, 0, PORT_INPUT_PULLUP, GPIO_INTERRUPT_CHANGE, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF, GPIO_EVENT_ON},
-    {KEY_PORT, 5, 0, PORT_INPUT_PULLUP, GPIO_INTERRUPT_CHANGE, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF, GPIO_EVENT_ON},
-    {KEY_PORT, 12, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 13, 255, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 14, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
-    {KEY_PORT, 17, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_ON},
-};
-#elif defined(ARDUINO_ESP32C3_DEV)
-Port ports[5] = {
-    {KEY_PORT, 0, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
-    {KEY_PORT, 1, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
-    {KEY_PORT, 2, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
-    {KEY_PORT, 3, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
-    {KEY_PORT, 4, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
-};
-#elif defined(ESP32)
 Port ports[10] = {
     {KEY_PORT, 13, 0, PORT_INPUT_PULLUP, GPIO_INTERRUPT_CHANGE, PORT_INPUT_PULLUP, GPIO_DISABLED_ON},
     {KEY_PORT, 12, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
@@ -37,7 +19,6 @@ Port ports[10] = {
     {KEY_PORT, 36, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_OFF},
     {KEY_PORT, 39, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_OFF},
 };
-#endif
 
 struct OneWireBus {
   OneWire* wire;
@@ -128,9 +109,7 @@ void initGPIO() {
       ports[i].value = analogRead(ports[i].gpio);
       isADC = 1;
     } else if (ports[i].mode == PORT_DAC) {
-#if defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV)
       dacWrite(ports[i].gpio, ports[i].value);
-#endif
     } else {
       pinMode(ports[i].gpio, pinModeOf(ports[i].mode));
       if (ports[i].mode == PORT_OUTPUT || ports[i].mode == PORT_OUTPUT_OPEN_DRAIN) digitalWrite(ports[i].gpio, ports[i].value);
@@ -217,10 +196,7 @@ void setValueUpdate() {
   } else if (port.mode == PORT_ADC) {
     port.value = analogRead(port.gpio);
   } else if (port.mode == PORT_DAC) {
-#if defined(ARDUINO_ESP32C3_DEV)
-#elif defined(ESP32)
     dacWrite(port.gpio, port.value);
-#endif
   } else {
     port.value = digitalRead(port.gpio);
   }

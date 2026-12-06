@@ -42,39 +42,6 @@ void onWsEventTasks(void* arg, uint8_t* data, size_t len, uint32_t clientId, uin
 
 #define FILE_LIST_BATCH 4
 
-#if defined(ESP8266)
-static Dir fileDir;
-static bool fileListing = false;
-
-static void fileListBegin(const char* name) {
-  fileDir = Dir();
-  fileDir = LittleFS.openDir(name);
-  fileListing = true;
-}
-
-static bool fileListPoll() {
-  if (!fileListing) return false;
-
-  uint8_t count = 0;
-  while (count < FILE_LIST_BATCH && fileDir.next()) {
-    memset(files.name, 0, sizeof(files.name));
-    fileDir.fileName().toCharArray(files.name, sizeof(files.name));
-    files.size = fileDir.fileSize();
-    files.isFile = fileDir.isFile();
-    files.isDir = fileDir.isDirectory();
-    wsSend((uint8_t*)&files, sizeof(files));
-    yield();
-    count++;
-  }
-
-  if (count < FILE_LIST_BATCH) {
-    fileListing = false;
-    fileDir = Dir();
-  }
-  return fileListing;
-}
-
-#elif defined(ESP32)
 static File fileRoot;
 static File fileEntry;
 static bool fileListing = false;
@@ -112,7 +79,6 @@ static bool fileListPoll() {
   }
   return fileListing;
 }
-#endif
 
 #define SCAN_TIMEOUT_MS 20000
 #define SCAN_RESULT_BATCH 4
@@ -125,7 +91,6 @@ static int scanIndex = 0;
 static void scanWiFiStart() {
   if (scanPending) return;
 
-#if defined(ESP32)
   // Scanning is not available without a STA interface. Enable AP+STA so the
   // setup page can list networks even when Wi-Fi is in AP or NULL mode.
   const auto mode = WiFi.getMode();
@@ -133,11 +98,7 @@ static void scanWiFiStart() {
   // max_ms_per_chan × 20 = core scan timeout; the default 300 ms gives 6 s,
   // which is too short for a busy 2.4 GHz band.
   const int started = WiFi.scanNetworks(true, false, false, 1000);
-#else
-  const auto mode = WiFi.getMode();
-  if (mode != WIFI_STA && mode != WIFI_AP_STA) WiFi.mode(WIFI_AP_STA);
-  const int started = WiFi.scanNetworks(true);
-#endif
+
   if (started == WIFI_SCAN_RUNNING || started >= 0) {
     scanPending = true;
     scanStartedAt = millis();

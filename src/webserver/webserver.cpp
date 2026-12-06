@@ -273,9 +273,6 @@ void onUpdate(AsyncWebServerRequest* request, String filename, size_t index, uin
   if (!index) {
     progress.size = 0;
     progress.length = request->contentLength();
-#if defined(ESP8266)
-    Update.runAsync(true);
-#endif
     int cmd = (filename == "littlefs.bin") ? 100 : U_FLASH;
     size_t maxSketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
     if (!Update.begin((cmd == 100) ? infoFS.totalBytes : maxSketchSpace, cmd)) {
