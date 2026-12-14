@@ -3,6 +3,8 @@
 
 #include "../config/ConfigStore.h"
 #include "../const/features.h"
+#include "../tasks/tasks.h"
+#include "../utils/log.h"
 #if VUESP_SCRIPT
 #include "../data/DataSchema.h"
 #include "../diag/diag.h"
@@ -260,7 +262,7 @@ void setupFirstDevice() {
   }
 #if VUESP_LOG_LEVEL >= 1
   else if (status != TConfigStatus::NotFound) {
-    Serial.printf("[config] device read: %d\n", (int)status);
+    VUESP_LOG(1, "[config] device read: %d\n", (int)status);
   }
 #endif
 }
@@ -298,7 +300,7 @@ void loopDevice(uint32_t now) {
           configStore.write("device", &device, sizeof(device), CONFIG_DEVICE_VERSION);
 #if VUESP_LOG_LEVEL >= 1
       if (status != TConfigStatus::Ok) {
-        Serial.printf("[config] device write: %d\n", (int)status);
+        VUESP_LOG(1, "[config] device write: %d\n", (int)status);
       }
 #endif
     } else if (device.command == 1) {
@@ -310,7 +312,7 @@ void loopDevice(uint32_t now) {
           configStore.write("device", &device, sizeof(device), CONFIG_DEVICE_VERSION);
 #if VUESP_LOG_LEVEL >= 1
       if (status != TConfigStatus::Ok) {
-        Serial.printf("[config] device write: %d\n", (int)status);
+        VUESP_LOG(1, "[config] device write: %d\n", (int)status);
       }
 #endif
     } else {

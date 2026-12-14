@@ -1,7 +1,7 @@
 import { onBeforeUnmount, onMounted } from 'vue';
 
-import { event } from '@/assets/js/';
 import { useStore } from '@/composables/useStore';
+import { useWebSocketStore } from '@/stores/WebSocketStore';
 import { KEY } from '@/generated/protocol';
 import type { IScriptStatus, TMessage } from '@/types';
 
@@ -15,9 +15,11 @@ interface IPending {
 
 export const useScriptSocket = () => {
   const { wsSend } = useStore();
+  const webSocketStore = useWebSocketStore();
   const pending = new Map<number, IPending>();
   const listeners = new Set<(status: IScriptStatus) => void>();
   let nextId = Math.floor(Math.random() * 0xffff) + 1;
+  let unsubscribe: (() => void) | null = null;
 
   const onMessage = (message: TMessage) => {
     if (message.key !== KEY.SCRIPTSTATUS || !message.object) return;
@@ -32,11 +34,12 @@ export const useScriptSocket = () => {
   };
 
   onMounted(() => {
-    event.on('messages', onMessage as (value: unknown) => void);
+    unsubscribe = webSocketStore.subscribe(onMessage);
   });
 
   onBeforeUnmount(() => {
-    event.off('messages', onMessage as (value: unknown) => void);
+    unsubscribe?.();
+    unsubscribe = null;
     for (const item of pending.values()) {
       clearTimeout(item.timer);
       item.reject(new Error('script socket closed'));

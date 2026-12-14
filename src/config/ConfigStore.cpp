@@ -5,47 +5,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "./ConfigFormat.h"
 #include "../const/define.h"
+#include "../utils/log.h"
 
 ConfigStore configStore;
 
-static const char CONFIG_MAGIC[4] = {'V', 'U', 'C', 'F'};
 static const char CONFIG_BAD_PATH[] = "/tmp/config.bad";
-
-static void put16(uint8_t* out, uint16_t value) {
-  out[0] = (uint8_t)(value & 0xFF);
-  out[1] = (uint8_t)((value >> 8) & 0xFF);
-}
-
-static uint16_t get16(const uint8_t* in) {
-  return (uint16_t)in[0] | ((uint16_t)in[1] << 8);
-}
-
-static void put32(uint8_t* out, uint32_t value) {
-  out[0] = (uint8_t)(value & 0xFF);
-  out[1] = (uint8_t)((value >> 8) & 0xFF);
-  out[2] = (uint8_t)((value >> 16) & 0xFF);
-  out[3] = (uint8_t)((value >> 24) & 0xFF);
-}
-
-static uint32_t get32(const uint8_t* in) {
-  return (uint32_t)in[0] | ((uint32_t)in[1] << 8) | ((uint32_t)in[2] << 16) |
-         ((uint32_t)in[3] << 24);
-}
-
-static uint32_t crc32Update(uint32_t crc, const uint8_t* data, size_t length) {
-  while (length--) {
-    crc ^= *data++;
-    for (uint8_t bit = 0; bit < 8; bit++) {
-      crc = (crc >> 1) ^ (0xEDB88320UL & (0UL - (crc & 1UL)));
-    }
-  }
-  return crc;
-}
-
-static uint32_t crc32(const uint8_t* data, size_t length) {
-  return ~crc32Update(0xFFFFFFFFUL, data, length);
-}
 
 // Reads exactly `size` bytes, optionally copies them to `dst` and/or writes
 // them to `out`, and updates the CRC. No large buffer is allocated.
@@ -54,14 +20,14 @@ static bool copyBytes(File& in, File* out, void* dst, size_t capacity, size_t si
   uint8_t buffer[64];
   size_t copied = 0;
   size_t remaining = size;
-  uint32_t crc = 0xFFFFFFFFUL;
+  uint32_t crc = storeCrc32Begin();
 
   while (remaining > 0) {
     const size_t chunk = remaining > sizeof(buffer) ? sizeof(buffer) : remaining;
     const size_t got = in.read(buffer, chunk);
     if (got != chunk) return false;
 
-    crc = crc32Update(crc, buffer, chunk);
+    crc = storeCrc32Update(crc, buffer, chunk);
 
     if (out) {
       if (out->write(buffer, chunk) != chunk) return false;
@@ -77,7 +43,25 @@ static bool copyBytes(File& in, File* out, void* dst, size_t capacity, size_t si
     remaining -= chunk;
   }
 
-  if (crcOut) *crcOut = ~crc;
+  if (crcOut) *crcOut = storeCrc32End(crc);
+  return true;
+}
+
+// Walks the records of an already opened store file. The visitor receives the
+// raw record header and its payload size and returns true to skip the payload
+// and continue, or false to stop right after the header (so the caller can
+// read the payload itself). Returns false when a record header is unreadable
+// or its payload cannot be skipped.
+template <typename Fn>
+static bool forEachRecord(File& file, uint16_t recordCount, Fn visitor) {
+  for (uint16_t i = 0; i < recordCount; i++) {
+    uint8_t header[kStoreRecordHeaderSize];
+    if (file.read(header, sizeof(header)) != sizeof(header)) return false;
+
+    const uint16_t size = parseRecordHeader(header).size;
+    if (!visitor(header, size)) return true;
+    if (!file.seek(file.position() + size)) return false;
+  }
   return true;
 }
 
@@ -121,21 +105,18 @@ bool ConfigStore::begin(const char* path) {
 }
 
 bool ConfigStore::readHeader(File& file, uint16_t* recordCount, uint32_t* payloadSize) {
-  uint8_t header[HEADER_SIZE];
+  uint8_t header[kStoreHeaderSize];
   file.seek(0);
   if (file.read(header, sizeof(header)) != sizeof(header)) return false;
-  if (memcmp(header, CONFIG_MAGIC, sizeof(CONFIG_MAGIC)) != 0) return false;
-  if (header[4] != CONFIG_STORE_FORMAT_VERSION) return false;
 
-  const uint32_t storedCrc = get32(header + 12);
-  if (storedCrc != crc32(header, 12)) return false;
+  const IStoreHeader parsed = parseStoreHeader(header);
+  if (!parsed.magicOk) return false;
+  if (parsed.format != CONFIG_STORE_FORMAT_VERSION) return false;
+  if (!parsed.crcOk) return false;
+  if ((size_t)kStoreHeaderSize + parsed.payloadSize > file.size()) return false;
 
-  const uint16_t count = get16(header + 6);
-  const uint32_t payload = get32(header + 8);
-  if ((size_t)HEADER_SIZE + payload > file.size()) return false;
-
-  *recordCount = count;
-  *payloadSize = payload;
+  *recordCount = parsed.recordCount;
+  *payloadSize = parsed.payloadSize;
   return true;
 }
 
@@ -143,16 +124,16 @@ bool ConfigStore::validateRecords(File& file, uint16_t recordCount, uint32_t pay
   uint32_t sum = 0;
 
   for (uint16_t i = 0; i < recordCount; i++) {
-    uint8_t header[RECORD_HEADER_SIZE];
+    uint8_t header[kStoreRecordHeaderSize];
     if (file.read(header, sizeof(header)) != sizeof(header)) return false;
 
-    const uint16_t size = get16(header + 14);
+    const uint16_t size = parseRecordHeader(header).size;
     const size_t position = file.position();
     const size_t fileSize = file.size();
     if (position > fileSize || size > fileSize - position) return false;
     if (!file.seek(position + size)) return false;
 
-    sum += RECORD_HEADER_SIZE + size;
+    sum += kStoreRecordHeaderSize + size;
   }
 
   return sum == payloadSize;
@@ -160,7 +141,7 @@ bool ConfigStore::validateRecords(File& file, uint16_t recordCount, uint32_t pay
 
 ConfigStore::Pending* ConfigStore::findPending(const char* key) {
   for (uint8_t i = 0; i < _pendingCount; i++) {
-    if (strncmp(_pending[i].key, key, KEY_SIZE) == 0) return &_pending[i];
+    if (strncmp(_pending[i].key, key, kStoreRecordKeyLen) == 0) return &_pending[i];
   }
   return nullptr;
 }
@@ -181,56 +162,42 @@ TConfigStatus ConfigStore::read(const char* key, void* data, size_t capacity,
     return TConfigStatus::Corrupt;
   }
 
-  for (uint16_t i = 0; i < recordCount; i++) {
-    uint8_t header[RECORD_HEADER_SIZE];
-    if (file.read(header, sizeof(header)) != sizeof(header)) {
-      file.close();
-      return TConfigStatus::Corrupt;
+  TConfigStatus status = TConfigStatus::NotFound;
+  const bool walked = forEachRecord(file, recordCount, [&](const uint8_t* header, uint16_t size) {
+    const IStoreRecordHeader record = parseRecordHeader(header);
+    if (strncmp(record.key, key, kStoreRecordKeyLen) != 0) return true;
+
+    if (record.version != version) {
+      status = TConfigStatus::VersionMismatch;
+      return false;
+    }
+    if (size > capacity) {
+      status = TConfigStatus::TooLarge;
+      return false;
     }
 
-    const char* recordKey = (const char*)header;
-    const uint16_t recordVersion = get16(header + 12);
-    const uint16_t recordSize = get16(header + 14);
-    const uint32_t recordCrc = get32(header + 16);
-
-    if (strncmp(recordKey, key, KEY_SIZE) == 0) {
-      if (recordVersion != version) {
-        file.close();
-        return TConfigStatus::VersionMismatch;
-      }
-      if (recordSize > capacity) {
-        file.close();
-        return TConfigStatus::TooLarge;
-      }
-
-      uint32_t crc = 0;
-      if (!copyBytes(file, nullptr, data, capacity, recordSize, &crc)) {
-        file.close();
-        return TConfigStatus::Corrupt;
-      }
-      if (crc != recordCrc) {
-        file.close();
-        return TConfigStatus::Corrupt;
-      }
-
-      if (actual) *actual = recordSize;
-      file.close();
-      return TConfigStatus::Ok;
+    uint32_t crc = 0;
+    if (!copyBytes(file, nullptr, data, capacity, size, &crc)) {
+      status = TConfigStatus::Corrupt;
+      return false;
+    }
+    if (crc != record.crc) {
+      status = TConfigStatus::Corrupt;
+      return false;
     }
 
-    if (!file.seek(file.position() + recordSize)) {
-      file.close();
-      return TConfigStatus::Corrupt;
-    }
-  }
+    if (actual) *actual = size;
+    status = TConfigStatus::Ok;
+    return false;
+  });
 
   file.close();
-  return TConfigStatus::NotFound;
+  return walked ? status : TConfigStatus::Corrupt;
 }
 
 TConfigStatus ConfigStore::write(const char* key, const void* data, size_t size,
                                  uint16_t version) {
-  if (!key || strlen(key) >= KEY_SIZE) return TConfigStatus::Invalid;
+  if (!key || strlen(key) >= kStoreRecordKeyLen) return TConfigStatus::Invalid;
   if (size > 0xFFFF) return TConfigStatus::TooLarge;
   if (size > 0 && !data) return TConfigStatus::Invalid;
 
@@ -239,7 +206,7 @@ TConfigStatus ConfigStore::write(const char* key, const void* data, size_t size,
     if (_pendingCount >= CONFIG_STORE_MAX_PENDING) return TConfigStatus::NoSpace;
     pending = &_pending[_pendingCount++];
     memset(pending, 0, sizeof(*pending));
-    strncpy(pending->key, key, KEY_SIZE - 1);
+    strncpy(pending->key, key, kStoreRecordKeyLen - 1);
   }
 
   if (size > (size_t)(CONFIG_STORE_ARENA_SIZE - _arenaUsed)) {
@@ -260,14 +227,14 @@ TConfigStatus ConfigStore::write(const char* key, const void* data, size_t size,
 }
 
 TConfigStatus ConfigStore::remove(const char* key) {
-  if (!key || strlen(key) >= KEY_SIZE) return TConfigStatus::Invalid;
+  if (!key || strlen(key) >= kStoreRecordKeyLen) return TConfigStatus::Invalid;
 
   Pending* pending = findPending(key);
   if (!pending) {
     if (_pendingCount >= CONFIG_STORE_MAX_PENDING) return TConfigStatus::NoSpace;
     pending = &_pending[_pendingCount++];
     memset(pending, 0, sizeof(*pending));
-    strncpy(pending->key, key, KEY_SIZE - 1);
+    strncpy(pending->key, key, kStoreRecordKeyLen - 1);
   }
 
   pending->offset = 0;
@@ -292,31 +259,24 @@ bool ConfigStore::exists(const char* key) {
     return false;
   }
 
-  for (uint16_t i = 0; i < recordCount; i++) {
-    uint8_t header[RECORD_HEADER_SIZE];
-    if (file.read(header, sizeof(header)) != sizeof(header)) break;
-    const uint16_t recordSize = get16(header + 14);
-    if (strncmp((const char*)header, key, KEY_SIZE) == 0) {
-      file.close();
-      return true;
-    }
-    if (!file.seek(file.position() + recordSize)) break;
-  }
+  bool found = false;
+  forEachRecord(file, recordCount, [&](const uint8_t* header, uint16_t) {
+    if (strncmp(parseRecordHeader(header).key, key, kStoreRecordKeyLen) != 0) return true;
+    found = true;
+    return false;
+  });
 
   file.close();
-  return false;
+  return found;
 }
 
 bool ConfigStore::writeRecord(File& file, const char* key, const void* data, size_t size,
                               uint16_t version) {
   if (size > 0xFFFF) return false;
 
-  uint8_t header[RECORD_HEADER_SIZE];
-  memset(header, 0, sizeof(header));
-  strncpy((char*)header, key, KEY_SIZE - 1);
-  put16(header + 12, version);
-  put16(header + 14, (uint16_t)size);
-  put32(header + 16, crc32((const uint8_t*)data, size));
+  uint8_t header[kStoreRecordHeaderSize];
+  buildRecordHeader(header, key, version, (uint16_t)size,
+                    storeCrc32((const uint8_t*)data, size));
 
   if (file.write(header, sizeof(header)) != sizeof(header)) return false;
   if (size > 0 && file.write((const uint8_t*)data, size) != size) return false;
@@ -368,7 +328,7 @@ TConfigStatus ConfigStore::flush() {
     return TConfigStatus::IoError;
   }
 
-  uint8_t zeroHeader[HEADER_SIZE];
+  uint8_t zeroHeader[kStoreHeaderSize];
   memset(zeroHeader, 0, sizeof(zeroHeader));
   if (out.write(zeroHeader, sizeof(zeroHeader)) != sizeof(zeroHeader)) {
     out.close();
@@ -382,7 +342,7 @@ TConfigStatus ConfigStore::flush() {
 
   if (oldValid) {
     for (uint16_t i = 0; i < oldCount; i++) {
-      uint8_t header[RECORD_HEADER_SIZE];
+      uint8_t header[kStoreRecordHeaderSize];
       if (oldFile.read(header, sizeof(header)) != sizeof(header)) {
         oldFile.close();
         out.close();
@@ -390,9 +350,9 @@ TConfigStatus ConfigStore::flush() {
         return TConfigStatus::Corrupt;
       }
 
-      const char* key = (const char*)header;
-      const uint16_t size = get16(header + 14);
-      const uint32_t storedCrc = get32(header + 16);
+      const IStoreRecordHeader record = parseRecordHeader(header);
+      const char* key = record.key;
+      const uint16_t size = record.size;
       Pending* pending = findPending(key);
 
       if (pending) {
@@ -408,7 +368,7 @@ TConfigStatus ConfigStore::flush() {
             return TConfigStatus::Corrupt;
           }
           recordCount++;
-          payloadSize += RECORD_HEADER_SIZE + pending->size;
+          payloadSize += kStoreRecordHeaderSize + pending->size;
         }
         if (!oldFile.seek(oldFile.position() + size)) {
           oldFile.close();
@@ -428,9 +388,9 @@ TConfigStatus ConfigStore::flush() {
         return TConfigStatus::Corrupt;
       }
 
-      if (crc != storedCrc) {
+      if (crc != record.crc) {
 #if VUESP_LOG_LEVEL >= 1
-        Serial.printf("[config] drop corrupt record %.12s\n", key);
+        VUESP_LOG(1, "[config] drop corrupt record %.12s\n", key);
 #endif
         continue;
       }
@@ -457,7 +417,7 @@ TConfigStatus ConfigStore::flush() {
       }
 
       recordCount++;
-      payloadSize += RECORD_HEADER_SIZE + size;
+      payloadSize += kStoreRecordHeaderSize + size;
     }
 
     oldFile.close();
@@ -475,7 +435,7 @@ TConfigStatus ConfigStore::flush() {
       return TConfigStatus::Corrupt;
     }
     recordCount++;
-    payloadSize += RECORD_HEADER_SIZE + pending.size;
+    payloadSize += kStoreRecordHeaderSize + pending.size;
   }
 
   // Only removals on a fresh store: do not create an empty file.
@@ -488,14 +448,8 @@ TConfigStatus ConfigStore::flush() {
     return TConfigStatus::Ok;
   }
 
-  uint8_t header[HEADER_SIZE];
-  memset(header, 0, sizeof(header));
-  memcpy(header, CONFIG_MAGIC, sizeof(CONFIG_MAGIC));
-  header[4] = CONFIG_STORE_FORMAT_VERSION;
-  header[5] = 0;
-  put16(header + 6, recordCount);
-  put32(header + 8, payloadSize);
-  put32(header + 12, crc32(header, 12));
+  uint8_t header[kStoreHeaderSize];
+  buildStoreHeader(header, CONFIG_STORE_FORMAT_VERSION, recordCount, payloadSize);
 
   if (!out.seek(0) || out.write(header, sizeof(header)) != sizeof(header)) {
     out.close();

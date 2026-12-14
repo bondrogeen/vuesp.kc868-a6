@@ -3,7 +3,9 @@
 #include <stddef.h>
 
 #include "../diag/diag.h"
+#include "../utils/log.h"
 #include "../utils/text.h"
+#include "../webserver/webserver.h"
 
 uint8_t tasks[KEY_END];
 
@@ -11,6 +13,9 @@ Scan scan = {KEY_SCAN, 0, 0, 0, 0, 0, ""};
 char safePass[32];
 Files files = {KEY_FILES, 0, 0, 0, 0, ""};
 Port port = {KEY_PORT, 0, 0, 0};
+
+static uint32_t infoClient = 0;
+static uint32_t fileClient = 0;
 Message message = {KEY_MESSAGE, MESSAGE_TYPE_LOG};
 
 void onWsEventTasks(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task) {
@@ -35,9 +40,13 @@ void onWsEventTasks(void* arg, uint8_t* data, size_t len, uint32_t clientId, uin
     memcpy(&discovery, data, sizeof(discovery));
   }
 #endif
-  if (task == KEY_INFO && info->len == sizeof(infoFS)) {
-    diagSetDiagnostics(data[offsetof(Info, diagnostics)]);
+  if (task == KEY_INFO) {
+    infoClient = clientId;
+    if (info->len == sizeof(infoFS)) {
+      diagSetDiagnostics(data[offsetof(Info, diagnostics)]);
+    }
   }
+  if (task == KEY_FILES) fileClient = clientId;
 }
 
 #define FILE_LIST_BATCH 4
@@ -67,7 +76,7 @@ static bool fileListPoll() {
     files.size = fileEntry.size();
     files.isFile = !fileEntry.isDirectory();
     files.isDir = fileEntry.isDirectory();
-    wsSend((uint8_t*)&files, sizeof(files));
+    wsSendTo(fileClient, (uint8_t*)&files, sizeof(files));
     yield();
     fileEntry = fileRoot.openNextFile();
     count++;
@@ -91,14 +100,12 @@ static int scanIndex = 0;
 static void scanWiFiStart() {
   if (scanPending) return;
 
-  // Scanning is not available without a STA interface. Enable AP+STA so the
-  // setup page can list networks even when Wi-Fi is in AP or NULL mode.
-  const auto mode = WiFi.getMode();
-  if (mode != WIFI_MODE_STA && mode != WIFI_MODE_APSTA) WiFi.mode(WIFI_MODE_APSTA);
+  // Scanning is not available in pure AP mode. Switch to AP+STA so the setup
+  // page can list networks while the device is still reachable over its AP.
+  if (WiFi.getMode() == WIFI_MODE_AP) WiFi.mode(WIFI_MODE_APSTA);
   // max_ms_per_chan × 20 = core scan timeout; the default 300 ms gives 6 s,
   // which is too short for a busy 2.4 GHz band.
   const int started = WiFi.scanNetworks(true, false, false, 1000);
-
   if (started == WIFI_SCAN_RUNNING || started >= 0) {
     scanPending = true;
     scanStartedAt = millis();
@@ -175,7 +182,7 @@ void loopTask(uint32_t now) {
   if (tasks[KEY_INFO]) {
     getInfo(&infoFS);
     diagFillInfo(infoFS);
-    wsSend((uint8_t*)&infoFS, sizeof(infoFS));
+    wsSendTo(infoClient, (uint8_t*)&infoFS, sizeof(infoFS));
     tasks[KEY_INFO] = false;
   }
   if (tasks[KEY_FILES]) {
@@ -185,7 +192,7 @@ void loopTask(uint32_t now) {
   fileListPoll();
   if (tasks[KEY_REBOOT]) {
 #if VUESP_LOG_LEVEL >= 1
-    Serial.println("[boot] restart requested");
+    VUESP_LOGLN(1, "[boot] restart requested");
 #endif
     // Give the async web task time to flush the OTA/reboot HTTP response
     // before restarting. On ESP32 the handler runs in a separate task, so an

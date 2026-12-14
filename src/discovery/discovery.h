@@ -5,6 +5,7 @@
 
 #include "./init/init.h"
 #include "./protocol/DeviceProtocol.h"
+#include "./protocol/structs.h"
 #include "./webserver/webserver.h"
 
 #define UDP_IP {255, 255, 255, 255}

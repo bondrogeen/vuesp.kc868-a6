@@ -20,10 +20,27 @@ then
     echo 'Generating project config...'
     node ./scripts/generators/config.mjs
 
-    # Run PlatformIO build and filesystem build
-    ~/.platformio/penv/bin/pio run && \
-    ~/.platformio/penv/bin/pio run --target buildfs
-    
+    # Collect environments from configs (bare [env] section is ignored)
+    envs=$(grep -hE '^\[env:' platformio.ini platformio.generated.ini 2>/dev/null | sed -E 's/^\[env:([^]]+)\].*/\1/' | sort -u)
+    if [ -z "$envs" ]; then
+        echo "❌ No PlatformIO environments found"
+        exit 1
+    fi
+    env_count=$(echo $envs | wc -w)
+    echo "Environments: $(echo $envs)"
+
+    # Run PlatformIO build and filesystem build for every environment
+    for env in $envs; do
+        echo "Building $env..."
+        if ! ~/.platformio/penv/bin/pio run -e "$env"; then
+            echo "❌ Build failed for $env"
+            exit 1
+        fi
+        if ! ~/.platformio/penv/bin/pio run -e "$env" -t buildfs; then
+            echo "❌ Filesystem build failed for $env"
+            exit 1
+        fi
+    done
     echo "Copying firmware files..."
     
     # Check if build directory exists
@@ -86,5 +103,16 @@ then
         echo "⚠️  No platforms were copied!"
         echo "Available directories in ./build:"
         ls -la ./build/ 2>/dev/null || echo "  ./build is empty or not accessible"
+    fi
+
+    # Warn when some environments were built but are missing from firmware/
+    if [ "$copied_count" -lt "$env_count" ]; then
+        missing_envs=""
+        for env in $envs; do
+            if [ ! -f "./firmware/$env/firmware.bin" ] || [ ! -f "./firmware/$env/littlefs.bin" ]; then
+                missing_envs="$missing_envs $env"
+            fi
+        done
+        echo "⚠️  Copied $copied_count of $env_count platform(s), missing:$missing_envs"
     fi
 fi

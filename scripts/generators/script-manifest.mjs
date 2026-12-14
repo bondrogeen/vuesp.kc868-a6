@@ -10,12 +10,25 @@
 //   node scripts/generators/script-manifest.mjs --check
 //
 // The generated header already reflects the project's feature flags (for example
-// VUESP_MODBUS), so the web manifest matches the current build.
+// VUESP_MODBUS), so the web manifest matches the current build. The host build
+// still gets the board and feature defines from vuesp.config.yaml, so platform
+// guards such as ESP8266 / ESP32 / ARDUINO_ESP32C3_DEV are evaluated exactly as
+// in firmware.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const requireFromWeb = createRequire(new URL('../../vue/package.json', import.meta.url));
+let YAML;
+try {
+  YAML = requireFromWeb('yaml');
+} catch {
+  console.error('[script-manifest] missing "yaml" dependency; run: cd vue && npm install');
+  process.exit(1);
+}
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const generator = join(root, 'scripts/generators/script_manifest_gen.cpp');
@@ -23,6 +36,40 @@ const output = join(root, 'vue/src/generated/scriptManifest.ts');
 const check = process.argv.includes('--check');
 const tempDir = mkdtempSync(join(tmpdir(), 'vuesp-manifest-'));
 const binary = join(tempDir, 'manifest-gen');
+
+// Defines the Arduino core passes for each board: scriptManifest.h and
+// features.h branch on ESP8266, ESP32 and ARDUINO_ESP32C3_DEV.
+const BOARD_DEFINES = {
+  esp8266: ['ESP8266'],
+  esp32: ['ESP32'],
+  pico32: ['ESP32'],
+  'esp32-c3': ['ESP32', 'ARDUINO_ESP32C3_DEV'],
+  'esp32-c3-devkitm-1': ['ESP32', 'ARDUINO_ESP32C3_DEV'],
+};
+
+const configPath = join(root, 'vuesp.config.yaml');
+let config;
+try {
+  config = YAML.parse(readFileSync(configPath, 'utf8')) ?? {};
+} catch (error) {
+  console.error(`[script-manifest] cannot read vuesp.config.yaml: ${error.message}`);
+  process.exit(1);
+}
+
+const boardName = String(config.project?.board ?? 'esp8266');
+const boardDefines = BOARD_DEFINES[boardName];
+if (!boardDefines) {
+  console.error(
+    `[script-manifest] unknown project.board "${boardName}", expected ${Object.keys(BOARD_DEFINES).join(', ')}`,
+  );
+  process.exit(1);
+}
+
+const featureDefines = Object.entries(config.features ?? {})
+  .filter(([, enabled]) => typeof enabled === 'boolean')
+  .map(([name, enabled]) => `VUESP_${name.toUpperCase().replace(/-/g, '_')}=${enabled ? 1 : 0}`);
+
+const defines = [...boardDefines, ...featureDefines].map((item) => `-D${item}`);
 
 const quote = (value) =>
   `'${String(value)
@@ -32,7 +79,7 @@ const quote = (value) =>
     .replace(/\r/g, '\\r')}'`;
 
 try {
-  execFileSync('g++', ['-std=c++11', '-o', binary, generator], {
+  execFileSync('g++', ['-std=c++11', ...defines, '-o', binary, generator], {
     stdio: 'pipe',
   });
   const manifest = JSON.parse(execFileSync(binary, { encoding: 'utf8' }));

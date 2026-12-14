@@ -5,7 +5,7 @@
 #include "./files/files.h"
 #include "./init/init.h"
 #include "./const/features.h"
-#include "./webserver/webserver.h"
+#include "./webserver/ws.h"
 #if VUESP_DISCOVERY
 #include "./discovery/discovery.h"
 #endif

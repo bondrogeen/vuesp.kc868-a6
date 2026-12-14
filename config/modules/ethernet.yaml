@@ -20,3 +20,7 @@ requires:
 firmware:
   files:
     - src/init
+
+web:
+  locales:
+    - eth

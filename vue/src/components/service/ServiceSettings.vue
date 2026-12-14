@@ -9,6 +9,7 @@ import { KEY } from '@/generated/protocol';
 import { useConnection } from '@/composables/useConnection';
 import { useLocale } from '@/composables/useLocale';
 import { useProjectConfig } from '@/composables/useProjectConfig';
+import { API } from '@/utils/const';
 
 const listeners = new Set<(key: string, data?: unknown) => void>();
 
@@ -52,7 +53,7 @@ const onMessages = (listener: (key: string, data?: unknown) => void): (() => voi
 };
 
 const onFlash = async (body: FormData): Promise<unknown> => {
-  const { data } = await useFetch('/update', { body }).post().json();
+  const { data } = await useFetch(`${API}/update`, { body }).post().json();
   return data.value;
 };
 

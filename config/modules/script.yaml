@@ -18,6 +18,9 @@ firmware:
   srcFilter:
     exclude:
       - runner/*
+  protocol:
+    file: src/runner/protocol.h
+    structs: [ScriptCmd, ScriptStatus]
 
 web:
   pages:

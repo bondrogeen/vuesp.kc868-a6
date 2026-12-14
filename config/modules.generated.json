@@ -48,6 +48,12 @@
           "exclude": [
             "discovery/*"
           ]
+        },
+        "protocol": {
+          "file": "src/discovery/protocol/structs.h",
+          "structs": [
+            "Discovery"
+          ]
         }
       },
       "web": {}
@@ -77,7 +83,11 @@
           "src/init"
         ]
       },
-      "web": {}
+      "web": {
+        "locales": [
+          "eth"
+        ]
+      }
     },
     {
       "id": "modbus",
@@ -109,8 +119,16 @@
             "modbus/*"
           ]
         },
-        "defines": {
-          "VUESP_MODBUS": 1
+        "protocol": {
+          "file": "src/modbus/protocol.h",
+          "structs": [
+            "ModbusDevice",
+            "ModbusPoint",
+            "ModbusProfile",
+            "ModbusBank",
+            "ModbusRaw",
+            "Modbus"
+          ]
         }
       },
       "web": {
@@ -144,6 +162,13 @@
         "srcFilter": {
           "exclude": [
             "runner/*"
+          ]
+        },
+        "protocol": {
+          "file": "src/runner/protocol.h",
+          "structs": [
+            "ScriptCmd",
+            "ScriptStatus"
           ]
         }
       },
@@ -185,6 +210,12 @@
           "exclude": [
             "serial/*"
           ]
+        },
+        "protocol": {
+          "file": "src/serial/protocol.h",
+          "structs": [
+            "SerialPort"
+          ]
         }
       },
       "web": {
@@ -193,6 +224,37 @@
         ],
         "locales": [
           "serial"
+        ]
+      }
+    },
+    {
+      "id": "storage",
+      "label": {
+        "ru": "SD-карта",
+        "en": "SD card"
+      },
+      "description": {
+        "ru": "Дополнительная SD-карта. Файловый менеджер LittleFS работает всегда.",
+        "en": "Optional SD card. The LittleFS file manager is always available."
+      },
+      "category": "integration",
+      "default": true,
+      "removable": true,
+      "requires": {},
+      "conflicts": {},
+      "firmware": {
+        "files": [
+          "src/storage"
+        ],
+        "srcFilter": {
+          "exclude": [
+            "storage/*"
+          ]
+        }
+      },
+      "web": {
+        "locales": [
+          "sd"
         ]
       }
     }

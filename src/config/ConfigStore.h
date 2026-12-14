@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "./ConfigFormat.h"
+
 #define CONFIG_STORE_PATH "/tmp/config.bin"
 #define CONFIG_LEGACY_DEVICE_PATH "/tmp/device.io"
 #define CONFIG_LEGACY_GPIO_PATH "/tmp/gpio.bin"
@@ -13,6 +15,9 @@
 #define CONFIG_PORTS_VERSION 1
 #define CONFIG_MODBUS_VERSION 5
 #define CONFIG_SERIAL_VERSION 1
+
+// The binary store layout (header offsets, record offsets, CRC-32) lives in
+// ConfigFormat.h; the file is a contract fixed by CONFIG_STORE_FORMAT_VERSION.
 
 #ifndef CONFIG_STORE_MAX_PENDING
 #define CONFIG_STORE_MAX_PENDING 5
@@ -63,12 +68,8 @@ class ConfigStore {
   bool dirty() const { return _dirty; }
 
  private:
-  static const size_t KEY_SIZE = 12;
-  static const size_t HEADER_SIZE = 16;
-  static const size_t RECORD_HEADER_SIZE = 20;
-
   struct Pending {
-    char key[KEY_SIZE];
+    char key[kStoreRecordKeyLen];
     uint16_t offset;
     uint16_t size;
     uint16_t version;

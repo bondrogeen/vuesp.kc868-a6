@@ -1,6 +1,9 @@
 export const pathListDef = '/default.json';
 
-export const PATH_FS = '/fs';
+/** Firmware serves every JSON/binary HTTP route under this prefix. */
+export const API = '/api';
+
+export const PATH_FS = `${API}/fs`;
 
 export const pathTmp = '/tmp';
 export const pathList = `${pathTmp}/dashboard.json`;

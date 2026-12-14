@@ -3,6 +3,8 @@
 #include "../config/ConfigStore.h"
 #include "../const/features.h"
 #include "../generated/gpioConfig.h"
+#include "../tasks/tasks.h"
+#include "../utils/log.h"
 #if VUESP_SCRIPT
 #include "../runner/bytecode/BytecodeService.h"
 #endif
@@ -33,7 +35,7 @@ Fade fade;
 // Future OneWire expansion: keep temperature in ds(), but add a driver
 // registry by family code for other devices (DS2438 humidity, DS2408/DS2413
 // PIO, DS2450 ADC). Planned API: ow(id, field) / owSet(id, field, value).
-// See docs/vuesp/discovery and the OneWire discussion in the workspace.
+// See DOCS.md and the OneWire discussion in the workspace.
 
 int ports_len = sizeof(ports) / sizeof(ports[0]);
 
@@ -89,10 +91,11 @@ void initGPIO() {
   dallasCount = 0;
 
   for (uint8_t i = 0; i < ports_len; i++) {
+    if (ports[i].mode == PORT_NONE) continue;
     if (ports[i].mode == PORT_ONEWIRE) {
       if (oneWireCount >= MAX_ONEWIRE_BUSES) {
 #if VUESP_LOG_LEVEL >= 1
-        Serial.printf("[onewire] too many buses, skip gpio %u\n", (unsigned)ports[i].gpio);
+        VUESP_LOG(1, "[onewire] too many buses, skip gpio %u\n", (unsigned)ports[i].gpio);
 #endif
         continue;
       }
@@ -125,6 +128,10 @@ void initGPIO() {
 
 void getAll() {
   for (int i = 0; i < ports_len; i++) {
+    if (ports[i].mode == PORT_NONE) {
+      wsSendAll((uint8_t*)&ports[i], sizeof(ports[i]));
+      continue;
+    }
     if (ports[i].mode == PORT_PWM || ports[i].mode == PORT_ONEWIRE || ports[i].mode == PORT_DAC) {
     } else if (ports[i].mode == PORT_ADC) {
       ports[i].value = analogRead(ports[i].gpio);
@@ -458,7 +465,7 @@ void setupFirstGPIO() {
   }
 #if VUESP_LOG_LEVEL >= 1
   else if (status != TConfigStatus::NotFound) {
-    Serial.printf("[config] ports read: %d\n", (int)status);
+    VUESP_LOG(1, "[config] ports read: %d\n", (int)status);
   }
 #endif
   initGPIO();
@@ -505,7 +512,7 @@ void loopGPIO(uint32_t now) {
                             CONFIG_PORTS_VERSION);
 #if VUESP_LOG_LEVEL >= 1
       if (status != TConfigStatus::Ok) {
-        Serial.printf("[config] ports write: %d\n", (int)status);
+        VUESP_LOG(1, "[config] ports write: %d\n", (int)status);
       }
 #endif
     }

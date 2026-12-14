@@ -10,7 +10,7 @@ project:
   board: esp32
   buildProfile: standard
   # firmwareVersion/deviceName feed the generated [common] section and build flags.
-  firmwareVersion: "6.8.0"
+  firmwareVersion: "6.10.0"
   deviceName: "vuesp.kc868-a6"
 
 features:
@@ -19,6 +19,8 @@ features:
   serial: true
   discovery: true
   dashboard: true
+  # File manager page: LittleFS browser and optional SD card.
+  storage: true
   # A6 has no wired PHY; keep the module off.
   ethernet: false
 
@@ -37,6 +39,14 @@ hardware:
     rx: 16
     tx: 17
 
+storage:
+  # Show the LittleFS card in the file manager.
+  fs: true
+  # Optional SD card: SPI (CS) or SD_MMC 1-bit (CLK/CMD/D0, ESP32 only).
+  sd:
+    enabled: false
+    bus: spi
+
 network:
   wifi:
     dhcp: true
@@ -46,6 +56,14 @@ network:
     dns: 8.8.8.8
     ssid: ""
     password: ""
+  ethernet:
+    # Defaults for Settings; applied only when features.ethernet is enabled.
+    enabled: true
+    dhcp: true
+    ip: 192.168.1.13
+    subnet: 255.255.255.0
+    gateway: 192.168.1.1
+    dns: 8.8.8.8
   auth:
     enabled: true
     login: admin
@@ -198,6 +216,7 @@ web:
       - name: Modbus
         icon: plug
         path: /device/modbus/
+        feature: modbus
       - name: SERIAL
         icon: plug
         path: /device/serial/

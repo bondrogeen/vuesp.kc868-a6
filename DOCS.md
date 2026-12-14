@@ -2,7 +2,7 @@
 
 ![Плата KC868-A6](github/images/kc868-a6/board.svg)
 
-**Коротко:** `vuesp.kc868-a6` — прошивка Vuesp **6.8.0** (шаблон **6.8.0**) для платы **KinCony KC868-A6** на ESP32. Шесть оптоизолированных входов и шесть реле подключены через PCF8574 по I2C, часы реального времени DS3231 хранят дату и время, плюс 4 ADC и 2 DAC на свободных GPIO. Web UI — **6.8.0** на шаблоне **6.8.0**. RS485 используется для Modbus RTU slave/master.
+**Коротко:** `vuesp.kc868-a6` — прошивка Vuesp **6.10.0** (шаблон **6.10.0**) для платы **KinCony KC868-A6** на ESP32. Шесть оптоизолированных входов и шесть реле подключены через PCF8574 по I2C, часы реального времени DS3231 хранят дату и время, плюс 4 ADC и 2 DAC на свободных GPIO. Web UI — **6.10.0** на шаблоне **6.10.0**. RS485 используется для Modbus RTU slave/master.
 
 ## Что это за устройство
 
@@ -102,17 +102,20 @@ DS2438 (влажность/напряжение), DS2408/DS2413 (PIO), DS2450 (�
 
 ![Структура проекта](github/images/kc868-a6/system.svg)
 
-- `src/config/ConfigStore.*` — атомарное хранение настроек устройства и портов в `/tmp/config.bin`;
-- `src/diag/` — лог загрузки и loop-метрики;
+- `src/config/ConfigStore.*`, `src/config/ConfigFormat.*` — атомарное хранение настроек устройства и портов в `/tmp/config.bin` и чистый формат/CRC для тестов;
+- `src/diag/` — лог загрузки и loop-метрики, единый `src/utils/log.h` (`VUESP_LOG*`);
 - `src/device/device.cpp` — PCF8574, DS3231, обработчики ScriptRunner и опрос входов;
 - `src/device/modbusBoard.cpp` — платовые hooks Modbus: PCF8574, реле, DAC;
 - `src/gpio/gpio.cpp` — порты ESP32, OneWire, ADC/DAC;
-- `src/const/protocol.h` — протокол и `Device` с `input`, `output`, `now`;
-- `src/const/protocol.generated.h`, `vue/src/generated/protocol.ts` — генерируются из `protocol.h`;
-- `src/modbus/` — Modbus RTU slave/master, профиль устройств, raw-тест и запись в точки;
+- `src/const/protocol.h` — глобальный протокол и `Device` с `input`, `output`, `inputButtons`, `now`; структуры модулей лежат в `src/modbus/protocol.h`, `src/runner/protocol.h`, `src/serial/protocol.h` и `src/discovery/protocol/structs.h`, а `src/generated/protocol.modules.h` подключает только включённые модули;
+- `src/const/protocol.generated.h`, `vue/src/generated/protocol.ts` — генерируются из `protocol.h` и заголовков включённых модулей;
+- `src/modbus/` — Modbus RTU slave/master, профиль устройств, raw-тест, запись в точки и `modbus_script.cpp` для функций `mbRead`/`mbWrite`; платовые особенности подключаются через weak-hooks `src/modbus/board.h`;
 - `config/modbus/map.yaml` — карта slave/system, из неё генерируются `modbusMap.h` и `modbusMap.json`;
+- `src/files/`, `src/storage/` — LittleFS, HTTP API `/api/fs` и `/api/copy`, опциональный менеджер SD-карты (`storage.sd`, `/api/sd/*`);
+- `src/webserver/`, `src/runner/bytecode/BytecodeHttp.*` — HTTP/WebSocket API, `/api/vm/*` и OTA `/api/update`;
 - `src/serial/` — UART2 и веб-терминал;
-- `vue/json/dashboard.json` — плитки 6 входов, 6 реле, ADC/DAC и RTC.
+- `vue/json/dashboard.json` — плитки 6 входов, 6 реле, ADC/DAC, RTC и переменная `vars.relay1`;
+- `vue/src/pages/widgets.vue` — страница `/widgets/` с общими виджетами из `vuesp-components/widgets`.
 
 Логика команд устройства:
 
@@ -120,7 +123,8 @@ DS2438 (влажность/напряжение), DS2408/DS2413 (PIO), DS2450 (�
 | --- | --- |
 | `1` | записать `device.now` в DS3231 |
 | `2` | записать `device.output` в PCF8574 |
-| `4` | сохранить конфигурацию в LittleFS |
+| `4` или `CMD_SAVE` | сохранить конфигурацию устройства в `ConfigStore` |
+| `CMD_INPUTS` | сохранить маску режима «Кнопка» (`inputButtons`) и применить её к входам |
 | другое | перечитать входы, выходы и время |
 
 ## ScriptRunner
@@ -134,13 +138,15 @@ DS2438 (влажность/напряжение), DS2408/DS2413 (PIO), DS2450 (�
 | `input(pin)` | `1…6` | прочитать вход: `0` — активен, `1` — нет |
 | `output(pin, value)` | `0…5`, `0/1` | записать бит реле: `1` — выключено, `0` — включено |
 | `output(-1, value)` | `-1`, `0/1` | включить/выключить все 6 реле сразу; `output(-1)` читает маску |
-| `var(id)` | id переменной | прочитать live-значение переменной |
-| `var(id, value)` | id и значение | изменить переменную и записать её точку |
-| `modbus(device, point)` | id или адрес устройства; id или адрес точки | прочитать точку напрямую |
-| `modbus(device, point, value)` | id/адрес устройства, id/адрес точки, значение | записать точку напрямую |
+| `mbRead(address, type, count?)` | адрес банка/системного регистра, `DEF_MB_*` | прочитать банк или системный регистр |
+| `mbWrite(address, type, value, count?)` | адрес, `DEF_MB_*`, значение | записать банк; в master-режиме поставить запись в очередь |
+| `mbWritable(start, count, enabled?)` | адрес, количество, флаг | маска внешних записей slave или writable-флаги точек master |
+| `mbQuality(address)` | адрес точки | качество точки: `0` — OK, иначе ошибка/нет данных |
 | `fade(gpio, value, time)` | gpio, целевое значение, время | плавно изменить выход |
-| `udp(deviceId, text)` | id устройства и текст | отправить текст через Discovery |
+| `udp(peer, value)` | id получателя и значение | отправить UDP-пакет |
 | `udpData(type)` | `0…4` | данные последнего UDP-пакета: `0` текст, `1` int, `2` uint, `3` float, `4` массив байт |
+| `ds(id)` | 16-hex адрес или глобальный индекс | температура Dallas |
+| `dsCount()` | — | число найденных датчиков Dallas |
 
 Пример:
 
@@ -195,7 +201,7 @@ output(-1, 1); // выключить все
 log(output(-1)); // маска 0…63
 ```
 
-Подсказки функций и событий для редактора лежат в `vue/json/suggestions.json`. Константы описаны в `vue/json/constants.json` и автоматически попадают в `default.json`; в редакторе они доступны по префиксу `DEF_`. Общие `fade()` и `udp()` приходят из `vuesp-components`; в файле проекта остаются `var`, `modbus`, `input`, `output` и события `port/port_c/port_l/port_r/modbus`.
+Подсказки функций и событий для редактора лежат в `vue/json/suggestions.json`. Константы описаны в `vue/json/constants.json` и автоматически попадают в `default.json`; в редакторе они доступны по префиксу `DEF_`. Общие подсказки `fade`/`btn*` приходят из `vuesp-components`, функции и события Modbus (`mbRead`, `mbWrite`, `modbus_*`) — из `config/modules/modbus/suggestions.json`; в файле проекта остаются `input`, `output`, `udp`/`udpData`, `ds`/`dsCount` и события `port/port_c/port_l/port_r`.
 
 ### События
 
@@ -215,7 +221,9 @@ on('port_c', (pin, value, count) => {
 | `port_c` | `pin`, `value`, `count` | клик по входу IN1–IN6 |
 | `port_l` | `pin`, `value` | длинное нажатие |
 | `port_r` | `pin`, `value` | повтор при удержании |
-| `modbus` | — | изменилась переменная Modbus |
+| `modbus_read` | `address`, `count`, `fc` | slave: внешнее чтение; master: обновилось значение/качество точки |
+| `modbus_write` | `address`, `count`, `fc` | slave: внешняя запись; master: подтверждена запись точки |
+| `modbus_error` | `address`, `error` | master: ошибка опроса/записи |
 
 `port/port_c/port_l/port_r` используют индекс входа `0…5`, а не номер GPIO. В dashboard входы отображаются как `input.1…input.6`.
 
@@ -235,11 +243,12 @@ on('port_c', (pin, value, count) => {
 | Имя | Что делает | Что менять |
 | --- | --- | --- |
 | `boot` | запускает `master_scenario` и пишет сообщение в лог | текст сообщения |
-| `master_scenario` | по `time` синхронизирует банк, по `port` переключает реле 1 при активном входе 0 | адреса банка, `pin`, `value` |
+| `master_scenario` | по `time` синхронизирует банк через `mbRead`/`mbWrite`, по `port` переключает реле 1 при активном входе 0 | адреса банка, `pin`, `value` |
 | `relay_events` | событие `port` логирует состояние; события `port_c/port_l/port_r` управляют реле (требуется режим «Кнопка») | имена событий, `pin` |
 | `relay_demo` | три раза мигает реле 1, включает реле 2, выключает реле 3, затем включает и выключает все реле | индексы `0…5`, задержки `wait(...)` |
+| `slave_a6` | пример slave: публикует значения в банк через `mbWrite`, разрешает запись `mbWritable`, реагирует на `modbus_write`/`modbus_read` | адреса банка, логика реле |
 
-`boot` запускается автоматически и вызывает `master_scenario`. `relay_events` показывает событие `port` и примеры кнопочных событий. `relay_demo` запускается вручную из `/script/`.
+`boot` запускается автоматически и вызывает `master_scenario`. `relay_events` показывает событие `port` и примеры кнопочных событий. `relay_demo` запускается вручную из `/script/`. Модульный пример `slave_bank` из `config/modules/modbus/examples/` также попадает в стартовый пакет при включённом Modbus.
 
 
 ### Скрипты по умолчанию
@@ -279,7 +288,7 @@ RS485: **TX GPIO27**, **RX GPIO14**, MAX13487EESA с автоматически�
 | Holding / Input | `19–20` | Unix time RTC, младшее/старшее слово |
 | Holding / Input | `21` | сырые входы PCF8574 |
 | Holding / Input | `22` | сырые выходы PCF8574 |
-| Holding / Input | `100–131` | универсальный банк сырых регистров для скрипта |
+| Holding / Input | `100–227` | универсальный банк сырых регистров для скрипта |
 
 Функции: `01`, `02`, `03`, `04`, `05`, `06`, `0F`, `10`. Coils пишут реле; holding `6–7` пишут DAC (FC `06`/`10`). Broadcast-адрес `0`: запись применяется, ответа нет.
 
@@ -400,12 +409,33 @@ RS232 подключён к UART2:
 
 Протокол: `KEY_SERIALPORT` (20), структура `SerialPort` (280 байт). Команды: `CMD_GET`, `CMD_SET`, `CMD_WRITE`, `CMD_RESTORE`, `CMD_READ`.
 
+## Файловый менеджер, виджеты и HTTP API
+
+В шаблоне 6.10 файловый менеджер LittleFS — базовый: страница **`/device/storage/`** показывает LittleFS-карту (`storage.fs: true`) и позволяет загружать, скачивать, переименовывать, удалять файлы и создавать каталоги. Модуль `storage` (`features.storage: true`) теперь отвечает за дополнительную SD-карту; в A6 она отключена (`storage.sd.enabled: false`, `bus: spi`), при включении появляется вторая карточка и операции `/api/sd/*`.
+
+Страница **`/widgets/`** демонстрирует общие виджеты `vuesp-components/widgets` (BMS, info, chart, switch, button) с демо-данными; пункт меню при необходимости добавляется в `web.menu.extra` в `vuesp.config.yaml`.
+
+HTTP endpoints прошивки:
+
+- `/` — web UI и статика из `/www` (хешированные js/css лежат в корне `/www` и отдаются с `Cache-Control: immutable`, `index.html` и `default.json` — `no-store`);
+- `/api/fs` — браузер/загрузка/удаление файлов LittleFS;
+- `/api/sd/info`, `/api/sd/list`, `/api/sd/mkdir`, `/api/sd/rename`, `/api/sd/format`, `/api/sd` — операции SD-карты (доступны только при `VUESP_STORAGE_SD`);
+- `/api/copy` — копирование файлов между хранилищами;
+- `/api/update` — OTA-обновление прошивки и файловой системы;
+- `/recovery` — страница восстановления;
+- `/api/vm/bytecode`, `/api/vm/capabilities`, `/api/vm/list` — HTTP API байткод-раннера;
+- неизвестные пути под `/api/*` отвечают `404` с JSON-статусом;
+- WebSocket `/esp` — бинарный протокол состояния и команд (`KEY_*`).
+
 ## Сборка и прошивка
 
 ```bash
 cd vue
 npm ci
-npm run protocol
+npm run check
+npm run bytecode:check
+npm run test:script
+npm run tests
 npm run build-web
 
 cd ..
@@ -413,11 +443,11 @@ cd ..
 ~/.platformio/penv/bin/pio run -t buildfs
 ```
 
-`protocol` генерирует `src/const/protocol.generated.h`, `vue/src/generated/protocol.ts` и `vue/public/default.json` из `src/const/protocol.h`.
+`npm run config` обновляет `vuesp.config.yaml` → `vuespConfig.h`, `scriptManifest.h`, `modbusMap.*`, меню и web-конфиг; `protocol` генерирует `src/const/protocol.generated.h`, `vue/src/generated/protocol.ts` и `vue/public/default.json` из `src/const/protocol.h`; `manifest`, `data-schema` и `default-scripts` обновляют остальные generated-файлы.
 
 Прошивка: `build/esp32/firmware.bin`, FS: `build/esp32/littlefs.bin`.
 
-`littlefs.bin` собирается из `data/`, а `data/www` очищается Vite при каждом `build-web`, поэтому в образ попадает только текущий хешированный бандл. При заливке web по файлам через `/fs` старые `assets/*` на устройстве не удаляются — их нужно удалять вручную; `littlefs.bin` заменяет FS целиком.
+`littlefs.bin` собирается из `data/`, а `data/www` очищается Vite при каждом `build-web`, поэтому в образ попадает только текущий хешированный бандл. Сборка web кладёт хешированные js/css прямо в корень `/www` без каталога `assets`. При заливке web по файлам через `/api/fs` старые хешированные файлы на устройстве не удаляются — их нужно удалять вручную; `littlefs.bin` заменяет FS целиком.
 
 ## Ограничения
 
@@ -429,6 +459,7 @@ cd ..
 - ADC ESP32 шумит и нелинейный; для точных измерений нужна калибровка.
 - Выходы активны низким уровнем — легко получить инверсию при собственных сценариях.
 - I2C-адреса `0x22`, `0x24`, `0x68` заняты; внешние модули должны использовать другие адреса.
+- SD-карта в текущей конфигурации отключена (`storage.sd.enabled: false`); файловый менеджер работает с LittleFS. Для SD нужно включить модуль и задать SPI CS в `vuesp.config.yaml`.
 
 ## Источники
 

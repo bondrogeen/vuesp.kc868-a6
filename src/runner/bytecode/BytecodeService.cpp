@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "./BytecodeJson.h"
 #include "./BytecodeVerifier.h"
 
 #include "../../const/features.h"
@@ -18,25 +19,6 @@ namespace {
 
 const char kPackPath[] = "/www/scripts.bc";
 const uint16_t kIoChunk = 64;
-
-const char* valueKindName(uint8_t kind) {
-  switch (kind) {
-    case VALUE_INT:
-      return "int";
-    case VALUE_UINT:
-      return "uint";
-    case VALUE_FLOAT:
-      return "float";
-    case VALUE_STRING:
-      return "string";
-    case VALUE_ARRAY:
-      return "array";
-    case VALUE_ANY:
-      return "any";
-    default:
-      return "none";
-  }
-}
 
 const Capabilities kCaps = {
     1,
@@ -738,94 +720,28 @@ uint8_t BytecodeService::saveScriptFromFile(const char* name, const char* path,
   return SCRIPTRES_OK;
 }
 
-String BytecodeService::capabilitiesJson() const {
-  const Capabilities& caps = _vm.capabilities();
-  String json = "{\"vm\":";
-  json += (unsigned)caps.vmVersion;
-  json += ",\"maxScripts\":";
-  json += (unsigned)kScriptLimits.maxSavedScripts;
-  json += ",\"cacheSlots\":";
-  json += (unsigned)kScriptLimits.cacheSlots;
-  json += ",\"maxCodeBytes\":";
-  json += (unsigned)caps.maxCodeBytes;
-  json += ",\"maxStack\":";
-  json += (unsigned)caps.maxStack;
-  json += ",\"vars\":{\"u\":";
-  json += (unsigned)caps.vars[0];
-  json += ",\"i\":";
-  json += (unsigned)caps.vars[1];
-  json += ",\"f\":";
-  json += (unsigned)caps.vars[2];
-  json += ",\"s\":";
-  json += (unsigned)caps.vars[3];
-  json += ",\"a\":";
-  json += (unsigned)caps.vars[4];
-  json += ",\"p\":";
-  json += (unsigned)caps.vars[5];
-  json += ",\"e\":";
-  json += (unsigned)caps.vars[6];
-  json += ",\"c\":";
-  json += (unsigned)caps.vars[7];
-  json += "},\"maxStringLen\":";
-  json += (unsigned)caps.maxStringLen;
-  json += ",\"maxArrayLen\":";
-  json += (unsigned)caps.maxArrayLen;
-  json += ",\"functions\":[";
-  for (uint8_t i = 0; i < caps.functionCount; i++) {
-    const FunctionSpec& fn = caps.functions[i];
-    if (i) json += ',';
-    json += "{\"id\":";
-    json += (unsigned)fn.id;
-    json += ",\"name\":\"";
-    json += fn.name;
-    json += "\",\"min\":";
-    json += (unsigned)fn.minArgs;
-    json += ",\"max\":";
-    json += (unsigned)fn.maxArgs;
-    json += ",\"ret\":\"";
-    json += valueKindName(fn.ret);
-    json += "\"}";
-  }
-  json += "],\"events\":[";
-  for (uint8_t i = 0; i < caps.eventCount; i++) {
-    const EventSpec& event = caps.events[i];
-    if (i) json += ',';
-    json += "{\"id\":";
-    json += (unsigned)event.id;
-    json += ",\"name\":\"";
-    json += event.name;
-    json += "\",\"params\":";
-    json += (unsigned)event.params;
-    json += '}';
-  }
-  json += "],\"limits\":{\"instrPerTick\":";
-  json += (unsigned)caps.instrPerTick;
-  json += ",\"usPerTick\":";
-  json += (unsigned)caps.usPerTick;
-  json += ",\"updateBudgetUs\":";
-  json += (unsigned)caps.updateBudgetUs;
-  json += "}}";
-  return json;
+const char* BytecodeService::capabilitiesJson() const {
+  static char buf[kCapabilitiesJsonBytes];
+  const size_t len = formatCapabilities(
+      buf, sizeof(buf), _vm.capabilities(), kScriptLimits.maxSavedScripts,
+      kScriptLimits.cacheSlots);
+  return len ? buf : nullptr;
 }
 
-String BytecodeService::listJson() const {
-  String json = "[";
-  bool first = true;
+const char* BytecodeService::listJson() const {
+  static char buf[kListJsonBytes];
+  ScriptListEntry entries[kPackMaxEntries];
+  uint8_t count = 0;
   if (_packValid) {
-    for (uint8_t i = 0; i < _packCount; i++) {
+    for (uint8_t i = 0; i < _packCount && count < kPackMaxEntries; i++) {
       PackEntry entry;
       if (!getPackEntry(_packView, i, entry)) continue;
-      char name[kPackNameLen + 1];
-      if (!packNameToText(entry.name, name)) continue;
-      if (!first) json += ',';
-      first = false;
-      json += "{\"name\":\"";
-      json += name;
-      json += "\",\"state\":";
-      json += (unsigned)scriptStateByIndex(i);
-      json += '}';
+      ScriptListEntry& out = entries[count];
+      if (!packNameToText(entry.name, out.name)) continue;
+      out.state = scriptStateByIndex(i);
+      count++;
     }
   }
-  json += ']';
-  return json;
+  const size_t len = formatScriptList(buf, sizeof(buf), entries, count);
+  return len ? buf : nullptr;
 }

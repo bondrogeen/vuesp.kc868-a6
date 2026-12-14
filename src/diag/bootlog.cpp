@@ -5,6 +5,7 @@
 #include <Arduino.h>
 
 #include "../const/define.h"
+#include "../utils/log.h"
 
 #include <esp_ota_ops.h>
 #include <esp_partition.h>
@@ -12,7 +13,7 @@
 
 static void printFirmware() {
   const uint8_t fw[] = DEF_DEVICE_FIRMWARE;
-  Serial.printf("[boot] firmware %u.%u.%u\n", (unsigned)fw[0], (unsigned)fw[1], (unsigned)fw[2]);
+  VUESP_LOG(1, "[boot] firmware %u.%u.%u\n", (unsigned)fw[0], (unsigned)fw[1], (unsigned)fw[2]);
 }
 
 static const char* resetReasonName(esp_reset_reason_t reason) {
@@ -60,22 +61,22 @@ static const char* otaStateName(esp_ota_img_states_t state) {
 }
 
 void bootLog() {
-  Serial.println();
+  VUESP_LOG(1, "\r\n");
   printFirmware();
 
   const esp_reset_reason_t reason = esp_reset_reason();
-  Serial.printf("[boot] reset: %s (%d)\n", resetReasonName(reason), (int)reason);
+  VUESP_LOG(1, "[boot] reset: %s (%d)\n", resetReasonName(reason), (int)reason);
 
   const esp_partition_t* running = esp_ota_get_running_partition();
   if (running) {
-    Serial.printf("[boot] partition: %s\n", running->label);
+    VUESP_LOG(1, "[boot] partition: %s\n", running->label);
     esp_ota_img_states_t state;
     if (esp_ota_get_state_partition(running, &state) == ESP_OK) {
-      Serial.printf("[boot] ota state: %s\n", otaStateName(state));
+      VUESP_LOG(1, "[boot] ota state: %s\n", otaStateName(state));
     }
   }
 
-  Serial.printf("[boot] free heap: %u\n", (unsigned)ESP.getFreeHeap());
+  VUESP_LOG(1, "[boot] free heap: %u\n", (unsigned)ESP.getFreeHeap());
 }
 
 #endif

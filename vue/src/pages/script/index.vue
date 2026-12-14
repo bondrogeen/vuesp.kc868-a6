@@ -481,6 +481,10 @@ onMounted(async () => {
 </script>
 
 <template>
+  <div class="mb-6 flex items-center justify-between">
+    <h1>{{ $t('menu.script') }}</h1>
+  </div>
+
   <VCard variant="glass" padding="none" class="flex min-w-0 flex-col">
     <ScriptStudioToolbar
       :name="name"

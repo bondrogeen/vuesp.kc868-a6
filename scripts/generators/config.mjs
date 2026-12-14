@@ -19,7 +19,7 @@
 
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const requireFromWeb = createRequire(new URL('../../vue/package.json', import.meta.url));
@@ -149,6 +149,25 @@ const loadModules = () => {
         fail(`config/modules/${file}: firmware.srcFilter.exclude must be an array of strings`);
       }
     }
+    if (module.firmware?.protocol !== undefined) {
+      const protocol = module.firmware.protocol;
+      if (!protocol || typeof protocol !== 'object' || Array.isArray(protocol)) {
+        fail(`config/modules/${file}: firmware.protocol must be an object`);
+      } else {
+        if (typeof protocol.file !== 'string' || protocol.file.length === 0) {
+          fail(`config/modules/${file}: firmware.protocol.file is required`);
+        } else if (!protocol.file.startsWith('src/')) {
+          fail(`config/modules/${file}: firmware.protocol.file must start with "src/" (got "${protocol.file}")`);
+        } else if (!existsSync(join(root, protocol.file))) {
+          fail(`config/modules/${file}: firmware.protocol.file "${protocol.file}" does not exist`);
+        }
+        if (!Array.isArray(protocol.structs) || protocol.structs.length === 0) {
+          fail(`config/modules/${file}: firmware.protocol.structs must be a non-empty array`);
+        } else if (protocol.structs.some((item) => typeof item !== 'string' || item.length === 0)) {
+          fail(`config/modules/${file}: firmware.protocol.structs must be an array of non-empty strings`);
+        }
+      }
+    }
     if (module.web?.pages !== undefined && !Array.isArray(module.web.pages)) {
       fail(`config/modules/${file}: web.pages must be an array`);
     }
@@ -163,6 +182,19 @@ const loadModules = () => {
     }
     if (result[module.id]) fail(`config/modules/${file}: duplicate module id "${module.id}"`);
     result[module.id] = module;
+  }
+  const structOwners = {};
+  for (const [id, module] of Object.entries(result)) {
+    const structs = module.firmware?.protocol?.structs;
+    if (!Array.isArray(structs)) continue;
+    for (const name of structs) {
+      if (typeof name !== 'string' || name.length === 0) continue;
+      if (structOwners[name] !== undefined) {
+        fail(`config/modules: protocol struct "${name}" is declared by both "${structOwners[name]}" and "${id}"`);
+      } else {
+        structOwners[name] = id;
+      }
+    }
   }
   return result;
 };
@@ -363,6 +395,42 @@ for (const id of FEATURES) {
   if (hasScript && !hasExamples) {
     console.warn(`[config] warning: module "${id}" exposes script features but has no examples`);
   }
+}
+
+const rawStorage = config.storage ?? {};
+const storage = {
+  fs: boolean(rawStorage.fs, true, 'storage.fs'),
+  sd: { enabled: false, bus: 'spi', cs: 0, clk: 0, cmd: 0, d0: 0, frequency: 4000 },
+};
+if (!features.storage && rawStorage.sd?.enabled === true) {
+  fail('storage.sd.enabled requires features.storage: true');
+}
+if (features.storage) {
+  const rawSd = rawStorage.sd ?? {};
+  storage.sd.enabled = boolean(rawSd.enabled, false, 'storage.sd.enabled');
+  if (storage.sd.enabled) {
+    const bus = optionalString(rawSd.bus, 'spi', 'storage.sd.bus');
+    if (!['spi', 'mmc'].includes(bus)) fail('storage.sd.bus: expected "spi" or "mmc"');
+    storage.sd.bus = bus;
+
+    if (bus === 'spi') {
+      storage.sd.cs = integer(rawSd.cs, 0, 'storage.sd.cs', 0, 48);
+    } else {
+      if (project.board !== 'esp32' && project.board !== 'pico32' && project.board !== 'esp32-c3-devkitm-1') {
+        fail('storage.sd.bus: "mmc" is supported only on ESP32 boards');
+      }
+      for (const pin of ['clk', 'cmd', 'd0']) {
+        if (rawSd[pin] === undefined) fail(`storage.sd.${pin} is required when storage.sd.bus is "mmc"`);
+      }
+      storage.sd.clk = integer(rawSd.clk, 0, 'storage.sd.clk', 0, 48);
+      storage.sd.cmd = integer(rawSd.cmd, 0, 'storage.sd.cmd', 0, 48);
+      storage.sd.d0 = integer(rawSd.d0, 0, 'storage.sd.d0', 0, 48);
+      storage.sd.frequency = integer(rawSd.frequency, 4000, 'storage.sd.frequency', 400, 40000);
+    }
+  }
+}
+if (features.storage && !storage.fs && !storage.sd.enabled) {
+  fail('storage: enable storage.fs or storage.sd.enabled when features.storage is on');
 }
 
 const rawNetwork = config.network ?? {};
@@ -653,7 +721,7 @@ const web = {
 };
 
 const enabledServicePages = Object.entries(SERVICE_PAGE_COMPONENTS).filter(([id, meta]) => {
-  if (meta.requires) return features[meta.requires];
+  if (meta.requires && !features[meta.requires]) return false;
   return pages[id] !== false;
 });
 
@@ -671,6 +739,41 @@ if (errors.length > 0) {
 // Renderers
 // ---------------------------------------------------------------------------
 
+const featureMacros = FEATURES.map((id) => {
+  const macro = `VUESP_${id.toUpperCase().replace(/-/g, '_')}`;
+  return `#ifndef ${macro}\n#define ${macro} ${features[id] ? 1 : 0}\n#endif`;
+}).join('\n');
+
+const storageMacros = [
+  `#ifndef VUESP_STORAGE_FS`,
+  `#define VUESP_STORAGE_FS ${storage.fs ? 1 : 0}`,
+  `#endif`,
+  `#ifndef VUESP_STORAGE_SD`,
+  `#define VUESP_STORAGE_SD ${storage.sd.enabled ? 1 : 0}`,
+  `#endif`,
+  `#ifndef VUESP_SD_MMC`,
+  `#define VUESP_SD_MMC ${storage.sd.bus === 'mmc' ? 1 : 0}`,
+  `#endif`,
+  `#ifndef VUESP_SD_CS`,
+  `#define VUESP_SD_CS ${storage.sd.cs}`,
+  `#endif`,
+  `#ifndef VUESP_SD_CLK`,
+  `#define VUESP_SD_CLK ${storage.sd.clk}`,
+  `#endif`,
+  `#ifndef VUESP_SD_CMD`,
+  `#define VUESP_SD_CMD ${storage.sd.cmd}`,
+  `#endif`,
+  `#ifndef VUESP_SD_D0`,
+  `#define VUESP_SD_D0 ${storage.sd.d0}`,
+  `#endif`,
+  `#ifndef VUESP_SD_FREQ`,
+  `#define VUESP_SD_FREQ ${storage.sd.frequency}`,
+  `#endif`,
+  `#ifndef VUESP_STORAGE_SD_FORMAT`,
+  `#define VUESP_STORAGE_SD_FORMAT ${storage.sd.enabled && storage.sd.bus === 'spi' && project.board === 'esp8266' ? 1 : 0}`,
+  `#endif`,
+].join('\n');
+
 const renderConfigHeader = () => `#ifndef VUESP_GENERATED_CONFIG_H
 #define VUESP_GENERATED_CONFIG_H
 
@@ -685,24 +788,10 @@ const renderConfigHeader = () => `#ifndef VUESP_GENERATED_CONFIG_H
 #define VUESP_FIRMWARE_PATCH ${project.firmwarePatch}
 
 // Features. Build flags may override these values.
-#ifndef VUESP_SCRIPT
-#define VUESP_SCRIPT ${features.script ? 1 : 0}
-#endif
-#ifndef VUESP_MODBUS
-#define VUESP_MODBUS ${features.modbus ? 1 : 0}
-#endif
-#ifndef VUESP_SERIAL
-#define VUESP_SERIAL ${features.serial ? 1 : 0}
-#endif
-#ifndef VUESP_DISCOVERY
-#define VUESP_DISCOVERY ${features.discovery ? 1 : 0}
-#endif
-#ifndef VUESP_DASHBOARD
-#define VUESP_DASHBOARD ${features.dashboard ? 1 : 0}
-#endif
-#ifndef VUESP_ETHERNET
-#define VUESP_ETHERNET ${features.ethernet ? 1 : 0}
-#endif
+${featureMacros}
+
+// Storage sub-features (LittleFS browser and optional SD card).
+${storageMacros}
 
 // Logging and network defaults.
 #ifndef VUESP_LOG_LEVEL
@@ -975,6 +1064,7 @@ const configSnapshot = {
     discovery: network.discovery,
   },
   logging,
+  storage,
   script: {
     maxCodeBytes: scriptLimits.maxCodeBytes,
     cacheSlots: scriptLimits.cacheSlots,
@@ -1013,6 +1103,7 @@ const renderTsConfig = () => `// AUTO-GENERATED from vuesp.config.yaml — do no
 export const VUESP_CONFIG = ${JSON.stringify(configSnapshot, null, 2)} as const;
 
 export const VUESP_FEATURES = VUESP_CONFIG.features;
+export const VUESP_STORAGE = VUESP_CONFIG.storage;
 export const VUESP_PAGES = VUESP_CONFIG.web.pages;
 export const VUESP_MENU = VUESP_CONFIG.web.menu;
 `;
@@ -1076,15 +1167,17 @@ const renderDashboardCards = () => {
 };
 
 const disabledPages = [];
-if (!features.script) disabledPages.push('src/pages/script/**');
-if (!features.dashboard) disabledPages.push('src/pages/dashboard/**');
+for (const id of FEATURES) {
+  if (features[id]) continue;
+  for (const page of MODULES[id]?.web?.pages ?? []) disabledPages.push(`src/pages/${page}/**`);
+}
 const renderPagesJson = () => `${JSON.stringify({ disabled: disabledPages }, null, 2)}\n`;
 
 const droppedLocaleSections = [];
-if (!features.script) droppedLocaleSections.push('script', 'scriptStudio');
-if (!features.serial) droppedLocaleSections.push('serial');
-if (!features.modbus) droppedLocaleSections.push('modbus');
-if (!features.ethernet) droppedLocaleSections.push('eth');
+for (const id of FEATURES) {
+  if (features[id]) continue;
+  for (const section of MODULES[id]?.web?.locales ?? []) droppedLocaleSections.push(section);
+}
 const renderLocaleSections = () => `${JSON.stringify({ drop: droppedLocaleSections }, null, 2)}\n`;
 
 const disabledSrcExcludes = [];
@@ -1134,6 +1227,20 @@ const renderGpioConfig = () => {
   }
   lines.push('', '#endif', '');
   return lines.join('\n');
+};
+
+const renderProtocolModulesHeader = () => {
+  const lines = [
+    '// AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.',
+    '// Run: node scripts/generators/config.mjs',
+    '#pragma once',
+  ];
+  for (const id of FEATURES.filter((item) => features[item]).sort()) {
+    const file = MODULES[id]?.firmware?.protocol?.file;
+    if (typeof file !== 'string' || file.length === 0) continue;
+    lines.push(`#include "${posix.relative('src/generated', file)}"`);
+  }
+  return `${lines.join('\n')}\n`;
 };
 
 const renderPlatformioIni = () => {
@@ -1258,6 +1365,38 @@ const renderSchema = () => {
           buses: { type: 'object', additionalProperties: true },
         },
         additionalProperties: true,
+      },
+      storage: {
+        type: 'object',
+        title: 'Файловый менеджер',
+        properties: {
+          fs: {
+            type: 'boolean',
+            default: true,
+            title: 'Внутренняя память',
+            description: 'Показывать карточку LittleFS в файловом менеджере.',
+          },
+          sd: {
+            type: 'object',
+            title: 'SD-карта',
+            properties: {
+              enabled: { type: 'boolean', default: false, title: 'SD-карта' },
+              bus: {
+                enum: ['spi', 'mmc'],
+                default: 'spi',
+                enumDescriptions: ['SPI (CS + общая SPI-шина)', 'SD_MMC 1-bit (CLK/CMD/D0, только ESP32)'],
+                title: 'Шина карты',
+              },
+              cs: { type: 'integer', minimum: 0, maximum: 48, title: 'CS GPIO (SPI)' },
+              clk: { type: 'integer', minimum: 0, maximum: 48, title: 'CLK GPIO (SD_MMC)' },
+              cmd: { type: 'integer', minimum: 0, maximum: 48, title: 'CMD GPIO (SD_MMC)' },
+              d0: { type: 'integer', minimum: 0, maximum: 48, title: 'D0 GPIO (SD_MMC)' },
+              frequency: { type: 'integer', minimum: 400, maximum: 40000, default: 4000, title: 'Частота, кГц' },
+            },
+            additionalProperties: false,
+          },
+        },
+        additionalProperties: false,
       },
       network: {
         type: 'object',
@@ -1491,6 +1630,7 @@ writeOrCheck('vue/src/generated/pages.json', renderPagesJson());
 writeOrCheck('vue/src/generated/localeSections.json', renderLocaleSections());
 writeOrCheck('vue/src/generated/dashboardTypes.json', `${JSON.stringify({ types: dashboardCards }, null, 2)}\n`);
 writeOrCheck('src/generated/gpioConfig.h', renderGpioConfig());
+writeOrCheck('src/generated/protocol.modules.h', renderProtocolModulesHeader());
 writeOrCheck('platformio.generated.ini', renderPlatformioIni());
 writeOrCheck('config/project.resolved.json', `${JSON.stringify(resolved, null, 2)}\n`);
 writeOrCheck('config/modules.generated.json', `${JSON.stringify({

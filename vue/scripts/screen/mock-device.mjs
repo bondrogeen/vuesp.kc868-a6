@@ -11,9 +11,12 @@ const VuespStruct = VuespStructModule.default ?? VuespStructModule;
 const DEFAULT_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const parseFirmwareVersion = async (root) => {
-  const text = await readOptional(join(root, '..', 'platformio.ini'), '');
-  const match = /firmware_version\s*=\s*'\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}'/.exec(text);
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : [4, 0, 0];
+  for (const file of ['platformio.generated.ini', 'platformio.ini']) {
+    const text = await readOptional(join(root, '..', file), '');
+    const match = /firmware_version\s*=\s*'\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}'/.exec(text);
+    if (match) return [Number(match[1]), Number(match[2]), Number(match[3])];
+  }
+  return [4, 0, 0];
 };
 
 const buildDeviceSample = (fields, now) => {
@@ -111,10 +114,13 @@ const buildPort = (gpio, overrides = {}) => ({
 export const startMockDevice = async ({ port = 4173, silent = false, root = DEFAULT_ROOT } = {}) => {
   const defaultJsonText = await readFile(join(root, 'public/default.json'), 'utf8');
   const defaultJson = JSON.parse(defaultJsonText);
+  const keyNames = Object.fromEntries(
+    Object.entries(defaultJson?.struct?.enums?.KEY ?? {}).map(([name, value]) => [value, name])
+  );
   const dashboardJson = await readOptional(join(root, 'json/dashboard.json'), '[]');
   const scriptsTxt = await readOptional(join(root, 'public/scripts.txt'), '');
   const firmwareVersion = await parseFirmwareVersion(root);
-  const deviceFields = defaultJson?.struct?.structs?.Device ?? [];
+  const deviceFields = defaultJson?.struct?.structs?.Device?.fields ?? [];
 
   const struct = new VuespStruct();
   struct.init(defaultJson.struct);
@@ -125,9 +131,9 @@ export const startMockDevice = async ({ port = 4173, silent = false, root = DEFA
       firmware: firmwareVersion,
       totalBytes: 1024 * 1024,
       usedBytes: 214 * 1024,
-      id: 0xda129b,
+      id: 0xe45039,
       uptime: 4 * 3600 + 45 * 60 + 19,
-      name: 'VUESP-DA129B',
+      name: 'vuesp.hw364',
       board: 1,
     },
     settings: {
@@ -161,17 +167,12 @@ export const startMockDevice = async ({ port = 4173, silent = false, root = DEFA
       { comm: 1, comm2: 0, address: [0x28, 0xbb, 0x11, 0x22, 0x33, 0x44, 0x55, 0x77], temp: 18.7 },
     ],
     ports: new Map([
-      [2, buildPort(2, { mode: 2, value: 1, interrupt: 2, isButton: 1 })],
-      [4, buildPort(4, { value: 1 })],
-      [5, buildPort(5, { value: 1 })],
-      [12, buildPort(12, { value: 0 })],
-      [13, buildPort(13, { value: 0 })],
-      [14, buildPort(14, { mode: 128, value: 0 })],
-      [15, buildPort(15, { mode: 0, value: 1, interrupt: 3, isButton: 1 })],
-      [16, buildPort(16, { mode: 130, value: 512 })],
-      [17, buildPort(17, { mode: 130, value: 23 })],
-      [18, buildPort(18, { mode: 131, value: 128 })],
-      [19, buildPort(19, { mode: 129, value: 0 })],
+      [4, buildPort(4, { mode: 2, value: 1, interrupt: 3, isButton: 1 })],
+      [5, buildPort(5, { mode: 2, value: 1, interrupt: 3, isButton: 1 })],
+      [12, buildPort(12, { mode: 0, disabled: 1 })],
+      [13, buildPort(13, { mode: 16, value: 128 })],
+      [14, buildPort(14, { mode: 0, disabled: 1 })],
+      [17, buildPort(17, { mode: 64, value: 512 })],
     ]),
   };
 
@@ -182,13 +183,10 @@ export const startMockDevice = async ({ port = 4173, silent = false, root = DEFA
     ],
     '/www': [
       { isDir: 0, isFile: 1, size: 3600, name: 'index.html' },
-      { isDir: 1, isFile: 0, size: 0, name: 'assets' },
-      { isDir: 0, isFile: 1, size: 6640, name: 'default.json' },
+      { isDir: 0, isFile: 1, size: 6116, name: 'default.json.gz' },
+      { isDir: 0, isFile: 1, size: 118553, name: 'indexDEfl7lvH.js.gz' },
+      { isDir: 0, isFile: 1, size: 17316, name: 'styleDasqmvlA.css.gz' },
       { isDir: 0, isFile: 1, size: 1280, name: 'scripts.txt' },
-    ],
-    '/www/assets': [
-      { isDir: 0, isFile: 1, size: 114560, name: 'index.js' },
-      { isDir: 0, isFile: 1, size: 13550, name: 'style.css' },
     ],
     '/tmp': [
       { isDir: 0, isFile: 1, size: 2140, name: 'dashboard.json' },
@@ -230,7 +228,7 @@ export const startMockDevice = async ({ port = 4173, silent = false, root = DEFA
       return;
     }
 
-    if (url.pathname === '/fs') {
+    if (url.pathname === '/api/fs') {
       if (request.method === 'GET') {
         const file = url.searchParams.get('file') ?? '';
         if (file === '/tmp/dashboard.json') {
@@ -256,7 +254,7 @@ export const startMockDevice = async ({ port = 4173, silent = false, root = DEFA
       return;
     }
 
-    if (url.pathname === '/update') {
+    if (url.pathname === '/api/update') {
       sendJson(200, { state: 1 });
       return;
     }
@@ -281,7 +279,17 @@ export const startMockDevice = async ({ port = 4173, silent = false, root = DEFA
 
     socket.on('message', (raw) => {
       const buffer = Buffer.isBuffer(raw) ? raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) : raw;
-      const message = struct.get(buffer);
+      let message = null;
+      if (buffer.byteLength > 1) {
+        try {
+          message = struct.get(buffer);
+        } catch {
+          message = null;
+        }
+      }
+      if (!message && buffer.byteLength === 1) {
+        message = { key: keyNames[new Uint8Array(buffer)[0]] };
+      }
       if (!message?.key) return;
 
       switch (message.key) {

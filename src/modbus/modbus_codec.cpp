@@ -4,6 +4,23 @@
 
 #include "./modbus.h"
 
+uint16_t mbCrc16(const uint8_t* data, size_t len) {
+  uint16_t crc = 0xFFFF;
+  for (size_t i = 0; i < len; i++) {
+    crc ^= data[i];
+    for (uint8_t bit = 0; bit < 8; bit++) {
+      crc = (crc & 1) ? (uint16_t)((crc >> 1) ^ 0xA001) : (uint16_t)(crc >> 1);
+    }
+  }
+  return crc;
+}
+
+bool mbFrameCrcOk(const uint8_t* frame, size_t len) {
+  if (len < 4) return false;
+  const uint16_t crc = mbCrc16(frame, len - 2);
+  return frame[len - 2] == (uint8_t)(crc & 0xFF) && frame[len - 1] == (uint8_t)(crc >> 8);
+}
+
 uint8_t mbCodecRegisters(uint8_t type, uint8_t registers) {
   uint8_t minimum = 1;
   if (type == MODBUS_TYPE_U32 || type == MODBUS_TYPE_S32 || type == MODBUS_TYPE_FLOAT32) minimum = 2;
@@ -17,6 +34,7 @@ uint8_t mbCodecRegisters(uint8_t type, uint8_t registers) {
 
 void mbEncode(uint8_t type, uint8_t registers, double value, const char* text, uint8_t flags, uint8_t* out) {
   const uint8_t count = mbCodecRegisters(type, registers);
+  const bool byteLittle = (flags & MODBUS_FLAG_BYTE_LITTLE) != 0;
   const bool wordLittle = (flags & MODBUS_FLAG_WORD_LITTLE) != 0;
 
   uint16_t regs[MODBUS_ENCODE_MAX_REGS] = {0};
@@ -74,10 +92,28 @@ void mbEncode(uint8_t type, uint8_t registers, double value, const char* text, u
       break;
   }
 
+  // Mirror mbDecode: decode swaps bytes inside every register (BYTE_LITTLE),
+  // then reverses the word order for 2- and 4-register values (WORD_LITTLE).
+  // Encoding therefore reverses the words first and swaps the bytes of each
+  // register it emits, so decode(encode(v, flags), flags) == v.
+  if (wordLittle) {
+    if (count == 2) {
+      const uint16_t swap = regs[0];
+      regs[0] = regs[1];
+      regs[1] = swap;
+    } else if (count == 4) {
+      for (uint8_t i = 0; i < 2; i++) {
+        const uint16_t swap = regs[i];
+        regs[i] = regs[3 - i];
+        regs[3 - i] = swap;
+      }
+    }
+  }
+
   for (uint8_t i = 0; i < count; i++) {
-    const uint8_t index = wordLittle && count == 2 ? (uint8_t)(1 - i) : i;
-    out[i * 2] = (uint8_t)(regs[index] >> 8);
-    out[i * 2 + 1] = (uint8_t)(regs[index] & 0xFF);
+    const uint16_t reg = regs[i];
+    out[i * 2] = byteLittle ? (uint8_t)(reg & 0xFF) : (uint8_t)(reg >> 8);
+    out[i * 2 + 1] = byteLittle ? (uint8_t)(reg >> 8) : (uint8_t)(reg & 0xFF);
   }
 }
 

@@ -3,6 +3,8 @@ import { onMounted, onUnmounted } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useWebSocket } from '@/stores/WebSocket';
 
+export const reconnectDelay = (attempt: number): number => Math.min(30000, 1000 * 2 ** attempt);
+
 export const useSocket = () => {
   const webSocket = useWebSocket();
   const { socket, isConnect } = storeToRefs(webSocket);
@@ -44,7 +46,7 @@ export const useSocket = () => {
 
       if (stopped || e.code === 1000) return;
 
-      const delay = Math.min(30000, 1000 * 2 ** reconnectAttempt);
+      const delay = reconnectDelay(reconnectAttempt);
       reconnectAttempt += 1;
       clearReconnect();
       reconnectTimer = setTimeout(connect, delay);

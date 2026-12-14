@@ -8,6 +8,7 @@
 #include "./BytecodeFormat.h"
 #include "./BytecodeVerifier.h"
 #include "./Opcode.h"
+#include "./VariablePool.h"
 
 namespace vuesp {
 namespace bytecode {
@@ -97,7 +98,7 @@ class BytecodeVM {
   uint16_t lastErrorPc() const { return _lastErrorPc; }
 
  private:
-  static constexpr uint16_t kVarPoolNone = 0xFFFF;
+  static constexpr uint16_t kVarPoolNone = VariablePool::kNone;
 
   struct ScriptVars {
     uint16_t offset;
@@ -151,7 +152,7 @@ class BytecodeVM {
   Context _contexts[kMaxContexts];
   Value _stack[kStackSize];
   uint64_t _stackUsed;
-  alignas(8) uint8_t _varPool[VBC_VAR_POOL_BYTES];
+  VariablePool _varPool;
   const ScriptVars* _lastVars;
   char _scratch[kScratchBytes];
   uint16_t _scratchUsed;
@@ -207,9 +208,6 @@ class BytecodeVM {
   bool readVar(Context& ctx, uint8_t varid, Value& out);
   bool writeVar(Context& ctx, uint8_t varid, const Value& value);
 
-  void varPoolReset();
-  uint16_t varPoolAlloc(uint16_t payload);
-  void varPoolFree(uint16_t offset);
   bool scanVars(const ContainerView& view, ScriptVars& vars) const;
   uint16_t varPayloadSize(const ScriptVars& vars) const;
   bool allocVars(ScriptVars& vars);

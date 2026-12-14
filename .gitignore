@@ -32,6 +32,12 @@ dist/
 # Build artifacts that must not be committed
 *.tsbuildinfo
 src/tests/test_runner
+src/tests/test_bytecode
+src/tests/test_bytecode_pack
+src/tests/test_data
+src/tests/test_bytecode_json
+src/tests/test_modbus
+src/tests/test_config_format
 
 # OS
 .DS_Store
@@ -50,6 +56,7 @@ yarn-error.log*
 # Local-only files
 /mklittlefs
 .opencode/
+openspec/
 vue/.env.screen
 
 # Accidental LK build chunks
@@ -57,6 +64,3 @@ vue/.env.screen
 
 # Public demo build output
 /demo-dist/
-
-# Local OpenSpec workspace
-openspec/

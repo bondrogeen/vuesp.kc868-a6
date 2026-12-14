@@ -2,11 +2,13 @@
 
 #include "./init/init.h"
 
+#include "../utils/log.h"
+
 void initFS() {
   if (!LittleFS.begin()) {
     if (LittleFS.format()) {
 #if VUESP_LOG_LEVEL >= 1
-      Serial.println(F("Filesystem formatted!"));
+      VUESP_LOGLN(1, F("Filesystem formatted!"));
 #endif
       LittleFS.begin();
     }

@@ -14,6 +14,8 @@ export interface IAppStore {
   menu: IMenuItem[];
   dashboard: IDashboardItem[];
   suggestions: ISuggestion[];
+  /** Module mask reported by the device in default.json. */
+  modules: string[];
   constants: IScriptConstants;
   theme: string;
   dialog: IDialog;

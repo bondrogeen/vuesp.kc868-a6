@@ -21,14 +21,6 @@ static_assert(kStackSize <= 64, "stack allocator uses a 64-bit mask");
 
 namespace {
 
-struct VarBlock {
-  uint16_t size;
-  uint16_t prev;
-  uint8_t free;
-  uint8_t pad[3];
-};
-static_assert(sizeof(VarBlock) == 8, "variable block header must stay 8 bytes");
-
 const char* vmErrorNameInternal(VmError error) {
   switch (error) {
     case VmError::NONE:
@@ -118,16 +110,6 @@ bool resetsScratch(Opcode op) {
   }
 }
 
-int compareStringsFull(const Value& left, const Value& right) {
-  const uint16_t leftLen = left.stringVal.len;
-  const uint16_t rightLen = right.stringVal.len;
-  const uint16_t minLen = leftLen < rightLen ? leftLen : rightLen;
-  const int cmp = memcmp(left.stringVal.data, right.stringVal.data, minLen);
-  if (cmp != 0) return cmp;
-  if (leftLen == rightLen) return 0;
-  return leftLen < rightLen ? -1 : 1;
-}
-
 }  // namespace
 
 const char* vmErrorName(VmError error) { return vmErrorNameInternal(error); }
@@ -164,7 +146,7 @@ void BytecodeVM::reset() {
   memset(_scripts, 0, sizeof(_scripts));
   memset(_externals, 0, sizeof(_externals));
   memset(_contexts, 0, sizeof(_contexts));
-  varPoolReset();
+  _varPool.reset();
   memset(_stack, 0, sizeof(_stack));
   memset(_scratch, 0, sizeof(_scratch));
   _stackUsed = 0;
@@ -174,88 +156,6 @@ void BytecodeVM::reset() {
   _lastError = VmError::NONE;
   _lastErrorScript = 0;
   _lastErrorPc = 0;
-}
-
-void BytecodeVM::varPoolReset() {
-  VarBlock* block = reinterpret_cast<VarBlock*>(_varPool);
-  block->size = VBC_VAR_POOL_BYTES;
-  block->prev = kVarPoolNone;
-  block->free = 1;
-  memset(block->pad, 0, sizeof(block->pad));
-}
-
-uint16_t BytecodeVM::varPoolAlloc(uint16_t payload) {
-  if (payload == 0) return kVarPoolNone;
-  const uint16_t aligned = (uint16_t)((payload + 7u) & ~7u);
-  const uint32_t need = (uint32_t)sizeof(VarBlock) + aligned;
-
-  uint16_t offset = 0;
-  while ((uint32_t)offset + sizeof(VarBlock) <= VBC_VAR_POOL_BYTES) {
-    VarBlock* block = reinterpret_cast<VarBlock*>(_varPool + offset);
-    if (block->size < sizeof(VarBlock) ||
-        (uint32_t)offset + block->size > VBC_VAR_POOL_BYTES) {
-      break;
-    }
-    if (block->free && block->size >= need) {
-      const uint16_t remaining = (uint16_t)(block->size - need);
-      if (remaining >= sizeof(VarBlock) + 8u) {
-        const uint16_t nextOffset = (uint16_t)(offset + need);
-        VarBlock* next = reinterpret_cast<VarBlock*>(_varPool + nextOffset);
-        next->size = remaining;
-        next->prev = offset;
-        next->free = 1;
-        memset(next->pad, 0, sizeof(next->pad));
-        block->size = (uint16_t)need;
-
-        const uint16_t afterOffset = (uint16_t)(nextOffset + remaining);
-        if (afterOffset < VBC_VAR_POOL_BYTES) {
-          VarBlock* after = reinterpret_cast<VarBlock*>(_varPool + afterOffset);
-          after->prev = nextOffset;
-        }
-      }
-      block->free = 0;
-      return (uint16_t)(offset + sizeof(VarBlock));
-    }
-    offset = (uint16_t)(offset + block->size);
-  }
-  return kVarPoolNone;
-}
-
-void BytecodeVM::varPoolFree(uint16_t payloadOffset) {
-  if (payloadOffset == kVarPoolNone ||
-      payloadOffset < sizeof(VarBlock) ||
-      payloadOffset >= VBC_VAR_POOL_BYTES) {
-    return;
-  }
-  const uint16_t blockOffset = (uint16_t)(payloadOffset - sizeof(VarBlock));
-  VarBlock* block = reinterpret_cast<VarBlock*>(_varPool + blockOffset);
-  if (block->free) return;
-  block->free = 1;
-
-  const uint16_t nextOffset = (uint16_t)(blockOffset + block->size);
-  if (nextOffset < VBC_VAR_POOL_BYTES) {
-    VarBlock* next = reinterpret_cast<VarBlock*>(_varPool + nextOffset);
-    if (next->free) {
-      const uint16_t afterOffset = (uint16_t)(nextOffset + next->size);
-      block->size = (uint16_t)(block->size + next->size);
-      if (afterOffset < VBC_VAR_POOL_BYTES) {
-        VarBlock* after = reinterpret_cast<VarBlock*>(_varPool + afterOffset);
-        after->prev = blockOffset;
-      }
-    }
-  }
-
-  if (block->prev != kVarPoolNone && block->prev < VBC_VAR_POOL_BYTES) {
-    VarBlock* prev = reinterpret_cast<VarBlock*>(_varPool + block->prev);
-    if (prev->free) {
-      const uint16_t afterOffset = (uint16_t)(blockOffset + block->size);
-      prev->size = (uint16_t)(prev->size + block->size);
-      if (afterOffset < VBC_VAR_POOL_BYTES) {
-        VarBlock* after = reinterpret_cast<VarBlock*>(_varPool + afterOffset);
-        after->prev = block->prev;
-      }
-    }
-  }
 }
 
 uint16_t BytecodeVM::varPayloadSize(const ScriptVars& vars) const {
@@ -273,11 +173,11 @@ bool BytecodeVM::allocVars(ScriptVars& vars) {
   vars.used = false;
   if (payload == 0) return true;
 
-  const uint16_t offset = varPoolAlloc(payload);
+  const uint16_t offset = _varPool.alloc(payload);
   if (offset == kVarPoolNone) return false;
   vars.offset = offset;
   vars.used = true;
-  memset(_varPool + offset, 0, payload);
+  memset(_varPool.data() + offset, 0, payload);
   return true;
 }
 
@@ -323,40 +223,40 @@ bool BytecodeVM::scanVars(const ContainerView& view, ScriptVars& vars) const {
 }
 
 uint32_t* BytecodeVM::uintVars(const ScriptVars& vars) const {
-  return reinterpret_cast<uint32_t*>(const_cast<uint8_t*>(_varPool + vars.offset));
+  return reinterpret_cast<uint32_t*>(const_cast<uint8_t*>(_varPool.data() + vars.offset));
 }
 
 int32_t* BytecodeVM::intVars(const ScriptVars& vars) const {
   return reinterpret_cast<int32_t*>(
-      const_cast<uint8_t*>(_varPool + vars.offset + vars.u * 4u));
+      const_cast<uint8_t*>(_varPool.data() + vars.offset + vars.u * 4u));
 }
 
 double* BytecodeVM::floatVars(const ScriptVars& vars) const {
   const uint16_t scalarEnd = (uint16_t)(vars.u * 4u + vars.i * 4u);
   const uint16_t floatStart = (uint16_t)((scalarEnd + 7u) & ~7u);
   return reinterpret_cast<double*>(
-      const_cast<uint8_t*>(_varPool + vars.offset + floatStart));
+      const_cast<uint8_t*>(_varPool.data() + vars.offset + floatStart));
 }
 
 char (*BytecodeVM::stringVars(const ScriptVars& vars) const)[MAX_STRING_LEN] {
   const uint16_t scalarEnd = (uint16_t)(vars.u * 4u + vars.i * 4u);
   const uint16_t floatStart = (uint16_t)((scalarEnd + 7u) & ~7u);
   return reinterpret_cast<char (*)[MAX_STRING_LEN]>(
-      const_cast<uint8_t*>(_varPool + vars.offset + floatStart + vars.f * 8u));
+      const_cast<uint8_t*>(_varPool.data() + vars.offset + floatStart + vars.f * 8u));
 }
 
 uint8_t (*BytecodeVM::arrayVars(const ScriptVars& vars) const)[MAX_ARRAY_SIZE] {
   const uint16_t scalarEnd = (uint16_t)(vars.u * 4u + vars.i * 4u);
   const uint16_t floatStart = (uint16_t)((scalarEnd + 7u) & ~7u);
   return reinterpret_cast<uint8_t (*)[MAX_ARRAY_SIZE]>(
-      const_cast<uint8_t*>(_varPool + vars.offset + floatStart + vars.f * 8u +
+      const_cast<uint8_t*>(_varPool.data() + vars.offset + floatStart + vars.f * 8u +
                            vars.s * MAX_STRING_LEN));
 }
 
 uint8_t* BytecodeVM::arrayLen(const ScriptVars& vars) const {
   const uint16_t scalarEnd = (uint16_t)(vars.u * 4u + vars.i * 4u);
   const uint16_t floatStart = (uint16_t)((scalarEnd + 7u) & ~7u);
-  return const_cast<uint8_t*>(_varPool + vars.offset + floatStart + vars.f * 8u +
+  return const_cast<uint8_t*>(_varPool.data() + vars.offset + floatStart + vars.f * 8u +
                               vars.s * MAX_STRING_LEN + vars.a * MAX_ARRAY_SIZE);
 }
 
@@ -589,7 +489,7 @@ bool BytecodeVM::loadScript(uint8_t id, const uint8_t* data, uint16_t size,
     entry.vars.offset = kVarPoolNone;
     entry.used = true;
   } else if (resetVars) {
-    varPoolFree(entry.vars.offset);
+    _varPool.free(entry.vars.offset);
     entry.vars = ScriptVars{};
     entry.vars.offset = kVarPoolNone;
   }
@@ -618,7 +518,7 @@ bool BytecodeVM::removeScript(uint8_t id) {
   if (index < 0) return false;
   stopScript(id);
   ScriptEntry& entry = _scripts[index];
-  varPoolFree(entry.vars.offset);
+  _varPool.free(entry.vars.offset);
   entry.vars = ScriptVars{};
   entry.vars.offset = kVarPoolNone;
   entry.used = false;
@@ -1145,222 +1045,6 @@ bool BytecodeVM::writeData(const ContainerView& view, uint16_t nameConst, const 
       return false;
   }
   return _dataProvider(name, kind, dataValue, true, _dataProviderData);
-}
-
-bool BytecodeVM::binaryOp(Context& ctx, Opcode op) {
-  Value right;
-  Value left;
-  if (!popValue(ctx, right) || !popValue(ctx, left)) return false;
-  const uint8_t scriptId = _scripts[ctx.scriptIndex].id;
-
-  if (op == Opcode::AND) {
-    return pushValue(ctx, makeInt(valueToBool(left) && valueToBool(right) ? 1 : 0));
-  }
-  if (op == Opcode::OR) {
-    return pushValue(ctx, makeInt(valueToBool(left) || valueToBool(right) ? 1 : 0));
-  }
-
-  if (op == Opcode::ADD && (left.type == VAL_STRING || right.type == VAL_STRING)) {
-    const char* leftData = nullptr;
-    const char* rightData = nullptr;
-    uint16_t leftLen = 0;
-    uint16_t rightLen = 0;
-    if (!valueToString(left, leftData, leftLen) || !valueToString(right, rightData, rightLen)) {
-      setError(VmError::RUNTIME, scriptId, ctx.pc);
-      return false;
-    }
-    char* buffer = allocScratch((uint16_t)(leftLen + rightLen + 1));
-    if (!buffer) {
-      setError(VmError::RUNTIME, scriptId, ctx.pc);
-      return false;
-    }
-    memcpy(buffer, leftData, leftLen);
-    memcpy(buffer + leftLen, rightData, rightLen);
-    buffer[leftLen + rightLen] = '\0';
-    return pushValue(ctx, makeString(buffer, (uint16_t)(leftLen + rightLen)));
-  }
-
-  const bool comparison =
-      op == Opcode::EQ || op == Opcode::NE || op == Opcode::LT || op == Opcode::LE ||
-      op == Opcode::GT || op == Opcode::GE;
-  if (comparison && (left.type == VAL_STRING || right.type == VAL_STRING)) {
-    const char* leftData = nullptr;
-    const char* rightData = nullptr;
-    uint16_t leftLen = 0;
-    uint16_t rightLen = 0;
-    if (!valueToString(left, leftData, leftLen) || !valueToString(right, rightData, rightLen)) {
-      setError(VmError::RUNTIME, scriptId, ctx.pc);
-      return false;
-    }
-    const Value leftString = makeString(leftData, leftLen);
-    const Value rightString = makeString(rightData, rightLen);
-    const int cmp = compareStringsFull(leftString, rightString);
-    bool result = false;
-    if (op == Opcode::EQ) result = cmp == 0;
-    else if (op == Opcode::NE) result = cmp != 0;
-    else if (op == Opcode::LT) result = cmp < 0;
-    else if (op == Opcode::LE) result = cmp <= 0;
-    else if (op == Opcode::GT) result = cmp > 0;
-    else result = cmp >= 0;
-    return pushValue(ctx, makeInt(result ? 1 : 0));
-  }
-
-  if (left.type == VAL_FLOAT || right.type == VAL_FLOAT) {
-    const float l = valueToFloat(left);
-    const float r = valueToFloat(right);
-    switch (op) {
-      case Opcode::ADD:
-        return pushValue(ctx, makeFloat(l + r));
-      case Opcode::SUB:
-        return pushValue(ctx, makeFloat(l - r));
-      case Opcode::MUL:
-        return pushValue(ctx, makeFloat(l * r));
-      case Opcode::DIV:
-        if (r == 0.0f) {
-          setError(VmError::RUNTIME, scriptId, ctx.pc);
-          return false;
-        }
-        return pushValue(ctx, makeFloat(l / r));
-      case Opcode::MOD:
-        if (r == 0.0f) {
-          setError(VmError::RUNTIME, scriptId, ctx.pc);
-          return false;
-        }
-        return pushValue(ctx, makeFloat(fmodf(l, r)));
-      case Opcode::EQ:
-        return pushValue(ctx, makeInt(l == r ? 1 : 0));
-      case Opcode::NE:
-        return pushValue(ctx, makeInt(l != r ? 1 : 0));
-      case Opcode::LT:
-        return pushValue(ctx, makeInt(l < r ? 1 : 0));
-      case Opcode::LE:
-        return pushValue(ctx, makeInt(l <= r ? 1 : 0));
-      case Opcode::GT:
-        return pushValue(ctx, makeInt(l > r ? 1 : 0));
-      case Opcode::GE:
-        return pushValue(ctx, makeInt(l >= r ? 1 : 0));
-      default:
-        break;
-    }
-  }
-
-  const bool useUint = left.type == VAL_UINT && right.type == VAL_UINT;
-  if (useUint) {
-    const uint32_t l = left.uintVal;
-    const uint32_t r = right.uintVal;
-    switch (op) {
-      case Opcode::ADD:
-        return pushValue(ctx, makeUint(l + r));
-      case Opcode::SUB:
-        return pushValue(ctx, makeUint(l - r));
-      case Opcode::MUL:
-        return pushValue(ctx, makeUint(l * r));
-      case Opcode::DIV:
-        if (r == 0) {
-          setError(VmError::RUNTIME, scriptId, ctx.pc);
-          return false;
-        }
-        return pushValue(ctx, makeUint(l / r));
-      case Opcode::MOD:
-        if (r == 0) {
-          setError(VmError::RUNTIME, scriptId, ctx.pc);
-          return false;
-        }
-        return pushValue(ctx, makeUint(l % r));
-      case Opcode::BIT_AND:
-        return pushValue(ctx, makeUint(l & r));
-      case Opcode::BIT_OR:
-        return pushValue(ctx, makeUint(l | r));
-      case Opcode::BIT_XOR:
-        return pushValue(ctx, makeUint(l ^ r));
-      case Opcode::SHL:
-        return pushValue(ctx, makeUint(l << (r & 31u)));
-      case Opcode::SHR:
-        return pushValue(ctx, makeUint(l >> (r & 31u)));
-      case Opcode::EQ:
-        return pushValue(ctx, makeInt(l == r ? 1 : 0));
-      case Opcode::NE:
-        return pushValue(ctx, makeInt(l != r ? 1 : 0));
-      case Opcode::LT:
-        return pushValue(ctx, makeInt(l < r ? 1 : 0));
-      case Opcode::LE:
-        return pushValue(ctx, makeInt(l <= r ? 1 : 0));
-      case Opcode::GT:
-        return pushValue(ctx, makeInt(l > r ? 1 : 0));
-      case Opcode::GE:
-        return pushValue(ctx, makeInt(l >= r ? 1 : 0));
-      default:
-        setError(VmError::TYPE, scriptId, ctx.pc);
-        return false;
-    }
-  } else {
-    const int32_t l = valueToInt(left);
-    const int32_t r = valueToInt(right);
-    switch (op) {
-      case Opcode::ADD:
-        return pushValue(ctx, makeInt(l + r));
-      case Opcode::SUB:
-        return pushValue(ctx, makeInt(l - r));
-      case Opcode::MUL:
-        return pushValue(ctx, makeInt(l * r));
-      case Opcode::DIV:
-        if (r == 0) {
-          setError(VmError::RUNTIME, scriptId, ctx.pc);
-          return false;
-        }
-        return pushValue(ctx, makeInt(l / r));
-      case Opcode::MOD:
-        if (r == 0) {
-          setError(VmError::RUNTIME, scriptId, ctx.pc);
-          return false;
-        }
-        return pushValue(ctx, makeInt(l % r));
-      case Opcode::BIT_AND:
-        return pushValue(ctx, makeInt(l & r));
-      case Opcode::BIT_OR:
-        return pushValue(ctx, makeInt(l | r));
-      case Opcode::BIT_XOR:
-        return pushValue(ctx, makeInt(l ^ r));
-      case Opcode::SHL:
-        return pushValue(ctx, makeInt(l << (r & 31)));
-      case Opcode::SHR:
-        return pushValue(ctx, makeInt(l >> (r & 31)));
-      case Opcode::EQ:
-        return pushValue(ctx, makeInt(l == r ? 1 : 0));
-      case Opcode::NE:
-        return pushValue(ctx, makeInt(l != r ? 1 : 0));
-      case Opcode::LT:
-        return pushValue(ctx, makeInt(l < r ? 1 : 0));
-      case Opcode::LE:
-        return pushValue(ctx, makeInt(l <= r ? 1 : 0));
-      case Opcode::GT:
-        return pushValue(ctx, makeInt(l > r ? 1 : 0));
-      case Opcode::GE:
-        return pushValue(ctx, makeInt(l >= r ? 1 : 0));
-      default:
-        setError(VmError::TYPE, scriptId, ctx.pc);
-        return false;
-    }
-  }
-}
-
-bool BytecodeVM::unaryOp(Context& ctx, Opcode op) {
-  Value value;
-  if (!popValue(ctx, value)) return false;
-  const uint8_t scriptId = _scripts[ctx.scriptIndex].id;
-  switch (op) {
-    case Opcode::NEG:
-      if (value.type == VAL_FLOAT) return pushValue(ctx, makeFloat(-value.floatVal));
-      return pushValue(ctx, makeInt(-valueToInt(value)));
-    case Opcode::NOT:
-      return pushValue(ctx, makeInt(valueToBool(value) ? 0 : 1));
-    case Opcode::BIT_NOT:
-      if (value.type == VAL_UINT) return pushValue(ctx, makeUint(~value.uintVal));
-      return pushValue(ctx, makeInt(~valueToInt(value)));
-    default:
-      setError(VmError::TYPE, scriptId, ctx.pc);
-      return false;
-  }
 }
 
 bool BytecodeVM::callExternal(Context& ctx, uint8_t functionId, uint8_t argc) {

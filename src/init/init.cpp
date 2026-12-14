@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "../utils/log.h"
+
 #if VUESP_ETHERNET
 #include <ETH.h>
 #endif
@@ -9,7 +11,6 @@
 uint8_t isFirstWifi = 0;
 
 Info infoFS = {KEY_INFO, DEF_DEVICE_FIRMWARE, 0, 0, 0};
-Event event = {KEY_EVENT, 0, 0, 0, 0, ""};
 
 Settings settings = {
     KEY_SETTINGS,
@@ -75,17 +76,17 @@ void reboot() {
 
 void WiFiEvent(WiFiEvent_t event) {
 #if VUESP_LOG_LEVEL >= 2
-  Serial.printf("[WiFi-event] event: %d\n", event);
+  VUESP_LOG(2, "[WiFi-event] event: %d\n", event);
 #endif
   if (event == 7 || event == 3 || event == 115) {
 #if VUESP_LOG_LEVEL >= 1
-    Serial.println(WiFi.localIP());
+    VUESP_LOGLN(1, WiFi.localIP());
 #endif
     isConnected = 1;
   }
   if (event == 8 || event == 5 || event == 116) {
 #if VUESP_LOG_LEVEL >= 1
-    Serial.println("WiFi disconnected");
+    VUESP_LOGLN(1, "WiFi disconnected");
 #endif
     isConnected = 0;
   }
@@ -94,7 +95,18 @@ void WiFiEvent(WiFiEvent_t event) {
 void initWiFi() {
   if (settings.wifiMode) {
     WiFi.onEvent(WiFiEvent);
-    WiFi.setHostname(settings.wifiSsid);
+    // The display name stays clean; AP SSID and hostname get the chip id so
+    // several boards of the same model stay distinguishable.
+    char apName[33];
+    snprintf(apName, sizeof(apName), "%s-%02X",
+             infoFS.name[0] ? infoFS.name : DEF_DEVICE_NAME, (unsigned)infoFS.id);
+    char hostName[sizeof(apName)];
+    strncpy(hostName, apName, sizeof(hostName) - 1);
+    hostName[sizeof(hostName) - 1] = 0;
+    for (char* p = hostName; *p; ++p) {
+      if (*p == '.') *p = '-';
+    }
+    WiFi.setHostname(hostName);
     if (settings.wifiMode == WIFI_STA)
       WiFi.mode(WIFI_STA);
     else if (settings.wifiMode == WIFI_AP)
@@ -108,10 +120,10 @@ void initWiFi() {
       WiFi.config(settings.wifiIp, settings.wifiGateway, settings.wifiSubnet, settings.wifiDns);
     }
     if (settings.wifiMode == WIFI_STA) WiFi.begin(settings.wifiSsid, settings.wifiPass);
-    if (settings.wifiMode == WIFI_AP) WiFi.softAP(settings.wifiSsid, settings.wifiPass);
+    if (settings.wifiMode == WIFI_AP) WiFi.softAP(apName, settings.wifiPass);
     if (settings.wifiMode == WIFI_AP_STA) {
       // Keep the setup AP alive and connect to the configured STA network.
-      WiFi.softAP("", "");
+      WiFi.softAP(apName, "");
       if (settings.wifiSsid[0]) WiFi.begin(settings.wifiSsid, settings.wifiPass);
     }
   }

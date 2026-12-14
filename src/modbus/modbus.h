@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 #include "../const/protocol.h"
+#include "protocol.h"
 #include "../generated/modbusMapConfig.h"
 
 #define MODBUS_DEFAULT_TX_PIN MODBUS_MAP_DEFAULT_TX
@@ -66,7 +67,6 @@
 extern Modbus modbus;
 extern ModbusProfile modbusProfile;
 
-uint16_t modbusCrc16(const uint8_t* data, size_t len);
 void modbusAppendCrc(uint8_t* data, size_t len);
 bool modbusTransmit(const uint8_t* data, size_t len);
 void modbusRequestSend();
@@ -78,6 +78,11 @@ void modbusEmitError(uint16_t address, uint8_t error);
 
 // Notify the web UI about a bank range change.
 void modbusBankNotify(uint16_t start, uint16_t count, uint8_t quality);
+
+// System register access. Shared by slave frame handling and the script
+// handlers in modbus_script.cpp.
+bool readSystemRegister(uint16_t index, uint16_t& value);
+bool writeSystemRegister(uint16_t index, uint16_t value);
 
 void setupFirstModbus();
 void setupModbus();

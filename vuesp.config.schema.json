@@ -150,6 +150,18 @@
             },
             "conflicts": {}
           }
+        },
+        "storage": {
+          "type": "boolean",
+          "default": true,
+          "title": "SD-карта",
+          "description": "Дополнительная SD-карта. Файловый менеджер LittleFS работает всегда.",
+          "x-vuesp": {
+            "category": "integration",
+            "removable": true,
+            "requires": {},
+            "conflicts": {}
+          }
         }
       },
       "additionalProperties": false
@@ -284,6 +296,74 @@
         }
       },
       "additionalProperties": true
+    },
+    "storage": {
+      "type": "object",
+      "title": "Файловый менеджер",
+      "properties": {
+        "fs": {
+          "type": "boolean",
+          "default": true,
+          "title": "Внутренняя память",
+          "description": "Показывать карточку LittleFS в файловом менеджере."
+        },
+        "sd": {
+          "type": "object",
+          "title": "SD-карта",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "title": "SD-карта"
+            },
+            "bus": {
+              "enum": [
+                "spi",
+                "mmc"
+              ],
+              "default": "spi",
+              "enumDescriptions": [
+                "SPI (CS + общая SPI-шина)",
+                "SD_MMC 1-bit (CLK/CMD/D0, только ESP32)"
+              ],
+              "title": "Шина карты"
+            },
+            "cs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "title": "CS GPIO (SPI)"
+            },
+            "clk": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "title": "CLK GPIO (SD_MMC)"
+            },
+            "cmd": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "title": "CMD GPIO (SD_MMC)"
+            },
+            "d0": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "title": "D0 GPIO (SD_MMC)"
+            },
+            "frequency": {
+              "type": "integer",
+              "minimum": 400,
+              "maximum": 40000,
+              "default": 4000,
+              "title": "Частота, кГц"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     },
     "network": {
       "type": "object",

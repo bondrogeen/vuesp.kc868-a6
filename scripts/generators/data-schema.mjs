@@ -30,7 +30,9 @@ const quote = (value) =>
     .replace(/\r/g, '\\r')}'`;
 
 try {
-  execFileSync('g++', ['-std=c++11', '-o', binary, generator], { stdio: 'pipe' });
+  // `-I src` mirrors the PlatformIO include path: module protocol headers live
+  // in src/generated and are included by src/const/protocol.h.
+  execFileSync('g++', ['-std=c++11', '-I', join(root, 'src'), '-o', binary, generator], { stdio: 'pipe' });
   const schema = JSON.parse(execFileSync(binary, { encoding: 'utf8' }));
 
   const lines = [

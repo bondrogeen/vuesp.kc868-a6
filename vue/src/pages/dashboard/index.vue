@@ -55,7 +55,7 @@ import { setStateItem, getStateItem } from 'vuesp-components/dashboard';
 import { clone, randomString } from 'vuesp-components/helpers';
 import { useFetch } from '@vueuse/core';
 
-import { KEY } from '@/utils/const';
+import { KEY, PATH_FS } from '@/utils/const';
 import { CMD, PORT } from '@/generated/protocol';
 
 import { useConnection } from '@/composables/useConnection';
@@ -127,7 +127,7 @@ const onRestore = async () => {
 const onSave = async () => {
   const body = new FormData();
   body.append('file[0]', new Blob([JSON.stringify(dashboard.value)], { type: 'application/json' }), '/tmp/dashboard.json');
-  return await useFetch('/fs', { body }).post();
+  return await useFetch(PATH_FS, { body }).post();
 };
 
 const onDefault = () => {

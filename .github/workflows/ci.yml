@@ -29,21 +29,39 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: 24
           cache: "npm"
           cache-dependency-path: "./vue/package-lock.json"
 
       - name: Install dependencies
         run: npm ci
 
+      - name: Config check
+        run: npm run config:check
+
+      - name: Script manifest check
+        run: npm run manifest:check
+
+      - name: Default scripts check
+        run: npm run default-scripts:check
+
       - name: Data schema check
         run: npm run data-schema:check
+
+      - name: Protocol check
+        run: npm run protocol:check
+
+      - name: Bytecode fixtures check
+        run: npm run bytecode:check
 
       - name: Type check
         run: npm run typecheck
 
       - name: Lint
         run: npm run lint
+
+      - name: Script compiler tests
+        run: npm run test:script
 
       - name: Build web
         run: npm run build-web
@@ -107,7 +125,7 @@ jobs:
           path: data/www
 
       - name: List data folder
-        run: ls -la data/www/ && ls -la data/www/assets/ || true
+        run: ls -la data/www/
 
       - name: Build firmware for ${{ matrix.platform }}
         run: pio run -e ${{ matrix.platform }}
@@ -132,6 +150,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+
   bytecode:
     name: Bytecode ScriptRunner - Unit Tests
     runs-on: ubuntu-latest
@@ -147,40 +166,10 @@ jobs:
         run: sudo apt-get install -y g++ clang
 
       - name: Build tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: >-
-          ${{ matrix.compiler }} -std=c++11 -DVUESP_LOG_LEVEL=3 -I../src -I.
-          -o test_bytecode test_bytecode.cpp arduino_stub.cpp
-          ../runner/bytecode/BytecodeFormat.cpp
-          ../runner/bytecode/BytecodeInstruction.cpp
-          ../runner/bytecode/BytecodeVerifier.cpp
-          ../runner/bytecode/BytecodeVM.cpp
+        run: make -C src/tests CXX=${{ matrix.compiler }} all
 
       - name: Run tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: ./test_bytecode
-
-      - name: Build pack tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: >-
-          ${{ matrix.compiler }} -std=c++11 -DVUESP_LOG_LEVEL=3 -I../src -I.
-          -o test_bytecode_pack test_bytecode_pack.cpp
-          ../runner/bytecode/BytecodeFormat.cpp
-          ../runner/bytecode/BytecodePack.cpp
-
-      - name: Run pack tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: ./test_bytecode_pack
-
-      - name: Build data registry tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: >-
-          ${{ matrix.compiler }} -std=c++11 -DVUESP_LOG_LEVEL=3 -I../src -I.
-          -o test_data test_data.cpp ../data/DataRegistry.cpp
-
-      - name: Run data registry tests (${{ matrix.compiler }})
-        working-directory: src/tests
-        run: ./test_data
+        run: make -C src/tests CXX=${{ matrix.compiler }} run
 
   script-compiler:
     name: Script Compiler - TS Tests
@@ -209,9 +198,7 @@ jobs:
         run: npm --prefix vue run default-scripts:check
 
       - name: Check bytecode fixtures are up to date
-        run: |
-          node scripts/generators/bytecode-vectors.mjs
-          git diff --exit-code src/tests/fixtures/bytecode_vectors.h
+        run: node scripts/generators/bytecode-vectors.mjs --check
 
   release:
     name: Release firmware
@@ -240,7 +227,6 @@ jobs:
         with:
           name: firmware-esp32
           path: release
-
 
       - name: Create firmware.json
         run: |

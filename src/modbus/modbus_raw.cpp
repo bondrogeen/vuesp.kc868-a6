@@ -6,6 +6,7 @@
 #include "../tasks/tasks.h"
 #include "../webserver/webserver.h"
 #include "./modbus.h"
+#include "./modbus_codec.h"
 #include "./modbus_master.h"
 #include "./profile.h"
 
@@ -169,7 +170,7 @@ static void processResponse() {
   if (responseLen < 4) return finishRaw(MODBUS_RAW_INVALID);
 
   const uint16_t crc = (uint16_t)((response[responseLen - 1] << 8) | response[responseLen - 2]);
-  if (modbusCrc16(response, responseLen - 2) != crc) return finishRaw(MODBUS_RAW_CRC);
+  if (mbCrc16(response, responseLen - 2) != crc) return finishRaw(MODBUS_RAW_CRC);
   if (response[1] & 0x80) return finishRaw(MODBUS_RAW_EXCEPTION);
 
   finishRaw(MODBUS_RAW_OK);

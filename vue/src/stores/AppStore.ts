@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { changeTheme, localGet, localSet, isNewVersion } from 'vuesp-components/helpers';
 import { useFetch } from '@vueuse/core';
-import { pathList } from '@/utils/const';
+import { PATH_FS, pathList } from '@/utils/const';
 
 import type { IDialog, IAppStore, INotification } from '@/types';
 
@@ -9,6 +9,7 @@ const initialState = (): IAppStore => ({
   theme: localGet('theme') || 'dark',
   dialog: { value: false },
   suggestions: [],
+  modules: [],
   constants: { items: {}, args: {} },
   modbusMap: null,
   menu: [],
@@ -24,7 +25,7 @@ export const useAppStore = defineStore('app', {
     async init({ theme }: { theme?: string }) {
       if (theme && ['light', 'dark'].includes(theme)) this.theme = theme;
       changeTheme(this.theme);
-      const { data } = await useFetch(`/fs?file=${pathList}`).json();
+      const { data } = await useFetch(`${PATH_FS}?file=${pathList}`).json();
       if (data.value) this.dashboard = data.value;
     },
     changeTheme(value?: string) {

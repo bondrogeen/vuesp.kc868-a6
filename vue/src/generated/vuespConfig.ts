@@ -7,7 +7,7 @@ export const VUESP_CONFIG = {
     "name": "vuesp.kc868-a6",
     "board": "esp32",
     "buildProfile": "standard",
-    "firmwareVersion": "6.8.0",
+    "firmwareVersion": "6.10.0",
     "deviceName": "vuesp.kc868-a6"
   },
   "features": {
@@ -16,7 +16,8 @@ export const VUESP_CONFIG = {
     "ethernet": false,
     "modbus": true,
     "script": true,
-    "serial": true
+    "serial": true,
+    "storage": true
   },
   "network": {
     "wifi": {
@@ -89,6 +90,18 @@ export const VUESP_CONFIG = {
   },
   "logging": {
     "level": 3
+  },
+  "storage": {
+    "fs": true,
+    "sd": {
+      "enabled": false,
+      "bus": "spi",
+      "cs": 0,
+      "clk": 0,
+      "cmd": 0,
+      "d0": 0,
+      "frequency": 4000
+    }
   },
   "script": {
     "maxCodeBytes": 512,
@@ -439,5 +452,6 @@ export const VUESP_CONFIG = {
 } as const;
 
 export const VUESP_FEATURES = VUESP_CONFIG.features;
+export const VUESP_STORAGE = VUESP_CONFIG.storage;
 export const VUESP_PAGES = VUESP_CONFIG.web.pages;
 export const VUESP_MENU = VUESP_CONFIG.web.menu;

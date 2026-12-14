@@ -6,8 +6,10 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { compile } from '../../vue/src/lib/script/compiler.ts';
 import { DEFAULT_MANIFEST } from '../../vue/src/lib/script/types.ts';
+
+const requireFromVue = createRequire(new URL('../../vue/package.json', import.meta.url));
+const { compile } = await import(requireFromVue.resolve('vuesp-components/script/core'));
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const defaultsDir = path.join(root, 'scripts/defaults');

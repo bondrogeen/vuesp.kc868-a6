@@ -2,8 +2,12 @@
 // Compile a JavaScript-like ScriptRunner source file to a VBC1 container.
 // Usage: node scripts/compile-script.mjs <source.js> <output.vbc>
 import fs from 'node:fs';
-import { compile } from '../vue/src/lib/script/compiler.ts';
+import { createRequire } from 'node:module';
+
 import { DEFAULT_MANIFEST } from '../vue/src/lib/script/types.ts';
+
+const requireFromVue = createRequire(new URL('../vue/package.json', import.meta.url));
+const { compile } = await import(requireFromVue.resolve('vuesp-components/script/core'));
 
 const [input, output] = process.argv.slice(2);
 if (!input || !output) {

@@ -8,8 +8,11 @@
   ],
   "exclude": [
     "vue/package.json",
-    "vue/src/generated"
+    "vue/src/generated",
+    "vue/src/components/service/ServiceGPIO.vue",
+    "vue/src/pages/dashboard/index.vue",
+    "vue/index.html"
   ],
   "ref": "master",
-  "commit": "5938d4aaab4ecc1f0b12bf15fff5bdd337e677dd"
+  "commit": "3ff77dd4bc3b1c3d0953b6a6b7ec1ea5fda76800"
 }

@@ -1,7 +1,6 @@
 interface IVuespDemoData {
 	defaultJson: string;
 	dashboardJson: string;
-	scriptsTxt: string;
 	firmwareVersion: [number, number, number];
 }
 

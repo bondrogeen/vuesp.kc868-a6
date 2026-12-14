@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { compile } from './compiler.ts';
-import { decompile } from './decompiler.ts';
-import { readContainer } from './container.ts';
-import { DEFAULT_MANIFEST } from './types.ts';
-import { BYTECODE_EXAMPLES } from './examples.ts';
+import { configureScriptCore, compile, decompile, readContainer, BYTECODE_EXAMPLES } from 'vuesp-components/script/core';
+import { DEFAULT_MANIFEST, EVENT_ARG_NAMES } from './types.ts';
 import type { CapabilityManifest, CompileError, CompileResult } from './types.ts';
+
+configureScriptCore({ manifest: DEFAULT_MANIFEST, eventArgNames: EVENT_ARG_NAMES });
 
 function errorsText(errors: readonly CompileError[]): string {
   return errors.map((err) => `${err.code}@${err.pos.line}:${err.pos.column} ${err.message}`).join('\n');

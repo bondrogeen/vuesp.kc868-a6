@@ -1,19 +1,5 @@
 [
   {
-    "label": "var",
-    "type": "func",
-    "insert": "var('${0}')",
-    "detail": "var(id:string) => value:number | string<br>var(id:string, value:number | string) => ok:number",
-    "description": "Modbus variable."
-  },
-  {
-    "label": "modbus",
-    "type": "func",
-    "insert": "modbus('${0}', '${1}')",
-    "detail": "modbus(device:string | number, point:string | number) => value:number<br>modbus(device:string | number, point:string | number, value:number | string) => ok:number",
-    "description": "Modbus operation."
-  },
-  {
     "label": "input",
     "type": "func",
     "insert": "input(${0})",
@@ -46,11 +32,6 @@
     "label": "port_r",
     "type": "event",
     "detail": "repeat while held on IN1–IN6<br>$e0=input index:number (0–5)<br>$e1=value:number"
-  },
-  {
-    "label": "modbus",
-    "type": "event",
-    "detail": "a Modbus master variable changed<br>read it with var(id:string)"
   },
   {
     "label": "udp",

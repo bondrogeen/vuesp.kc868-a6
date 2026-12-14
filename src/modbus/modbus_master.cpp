@@ -140,7 +140,7 @@ static void processResponse() {
     return;
   }
 
-  if (modbusCrc16(rx, rxLen - 2) != (uint16_t)((rx[rxLen - 1] << 8) | rx[rxLen - 2])) {
+  if (mbCrc16(rx, rxLen - 2) != (uint16_t)((rx[rxLen - 1] << 8) | rx[rxLen - 2])) {
     failActive(MODBUS_ERR_CRC);
     return;
   }

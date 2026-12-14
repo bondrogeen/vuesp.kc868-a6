@@ -2,9 +2,11 @@ import { onMounted, ref, onUnmounted } from 'vue';
 
 import { useAppStore } from '@/stores/AppStore';
 import { useRouter, useRoute } from 'vue-router';
+import { useLocale } from '@/composables/useLocale';
 
 export const useFrame = () => {
   const appStore = useAppStore();
+  const { setLocale } = useLocale();
 
   const route = useRoute();
   const router = useRouter();
@@ -25,8 +27,15 @@ export const useFrame = () => {
 
       messageListener = (event: MessageEvent) => {
         console.log('Data:', event);
-        if (event?.data?.type === 'theme') {
+        if (
+          event?.data?.type === 'theme' &&
+          (event.data.value === 'light' || event.data.value === 'dark')
+        ) {
           appStore.changeTheme(event.data.value);
+        }
+        if (event?.data?.type === 'locale') {
+          const value = String(event.data.value);
+          if (value === 'ru' || value === 'en') setLocale(value);
         }
         if (event?.data?.type === 'route') {
           const data = event.data.data;

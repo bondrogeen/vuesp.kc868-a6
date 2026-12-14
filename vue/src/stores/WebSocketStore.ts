@@ -5,8 +5,13 @@ import type { IModbusBank, TKey } from '@/generated/protocol';
 import { useAppStore } from './AppStore.ts';
 
 import type { TMessage } from '@/types';
-import type { IWebSocketStore, IPort, IDallas, IProgress, IMessage, IDiscovery, IInfo, IDevice, IBuffer, IEvent, IModbus, IModbusProfile, IModbusRaw, IModbusVarView, ISerialPort, ISettings } from '@/types';
-import { decodeCells, mbRegisters } from '@/utils/modbusCodec';
+import type { IWebSocketStore, IPort, IDallas, IProgress, IMessage, IDiscovery, IInfo, IDevice, IBuffer, IEvent, IModbus, IModbusProfile, IModbusRaw, ISerialPort, ISettings } from '@/types';
+import { applyBankRange, rebuildVars } from '@/utils/modbusBank';
+
+type TMessageListener = (message: TMessage) => void;
+
+/** Non-reactive listener registry: transport consumers subscribe here instead of the event bus. */
+const messageListeners = new Set<TMessageListener>();
 
 const initialState = (): IWebSocketStore => ({
   main: {
@@ -181,69 +186,16 @@ export const useWebSocketStore = defineStore('webSocketStore', {
         bank[value.start + i] = value.cells[i];
       }
       this.main.bank = bank;
-      this.applyBankRange(value.start, value.count, value.quality);
+      this.main.vars = applyBankRange(this.main.modbusProfile, bank, this.main.vars, value.start, value.count, value.quality);
     },
     SET_MODBUSRAW(value: IModbusRaw) {
       this.main.modbusRaw = value;
     },
     SET_MODBUSPROFILE(value: IModbusProfile) {
       this.main.modbusProfile = value;
-      this.rebuildVars();
+      this.main.vars = rebuildVars(value, this.main.bank);
     },
 
-    applyBankRange(start: number, count: number, quality: number) {
-      const profile = this.main.modbusProfile;
-      const vars = { ...this.main.vars };
-      const now = Math.floor(Date.now() / 1000);
-
-      for (let i = 0; i < profile.pointCount; i++) {
-        const point = profile.points[i];
-        const width = mbRegisters(point.type, point.registers);
-        if (start >= point.local + width || point.local >= start + count) continue;
-
-        const cells: number[] = [];
-        for (let r = 0; r < width; r++) cells.push(this.main.bank[point.local + r] ?? 0);
-        const decoded = decodeCells(point, cells);
-        vars[point.id] = {
-          id: point.id,
-          name: point.name,
-          type: point.type,
-          unit: point.unit,
-          decimals: point.decimals,
-          value: decoded.value,
-          text: decoded.text,
-          quality,
-          updated: now,
-        };
-      }
-      this.main.vars = vars;
-    },
-
-    rebuildVars() {
-      const profile = this.main.modbusProfile;
-      const vars: Record<string, IModbusVarView> = {};
-      const now = Math.floor(Date.now() / 1000);
-
-      for (let i = 0; i < profile.pointCount; i++) {
-        const point = profile.points[i];
-        const width = mbRegisters(point.type, point.registers);
-        const cells: number[] = [];
-        for (let r = 0; r < width; r++) cells.push(this.main.bank[point.local + r] ?? 0);
-        const decoded = decodeCells(point, cells);
-        vars[point.id] = {
-          id: point.id,
-          name: point.name,
-          type: point.type,
-          unit: point.unit,
-          decimals: point.decimals,
-          value: decoded.value,
-          text: decoded.text,
-          quality: 1,
-          updated: now,
-        };
-      }
-      this.main.vars = vars;
-    },
     SET_BUFFER(value: IBuffer) {
       this.main.buffer = value;
     },
@@ -262,56 +214,66 @@ export const useWebSocketStore = defineStore('webSocketStore', {
         this.main.slots[index || 0] = message;
       }
     },
-    onMessage({ key, object }: TMessage) {
-      switch (key) {
+    onMessage(data: TMessage) {
+      switch (data.key) {
         case KEY.SETTINGS:
-          this.SET_SETTINGS(object);
-          return;
+          this.SET_SETTINGS(data.object);
+          break;
         case KEY.PROGRESS:
-          this.SET_PROGRESS(object);
-          return;
+          this.SET_PROGRESS(data.object);
+          break;
         case KEY.PORT:
-          this.SET_PORT(object);
-          return;
+          this.SET_PORT(data.object);
+          break;
         case KEY.DALLAS:
-          this.SET_DALLAS(object);
-          return;
+          this.SET_DALLAS(data.object);
+          break;
         case KEY.DISCOVERY:
-          this.SET_DISCOVERY(object);
-          return;
+          this.SET_DISCOVERY(data.object);
+          break;
         case KEY.MESSAGE:
-          this.SET_MESSAGE(object);
-          return;
+          this.SET_MESSAGE(data.object);
+          break;
         case KEY.INFO:
-          this.SET_INFO(object);
-          return;
+          this.SET_INFO(data.object);
+          break;
         case KEY.DEVICE:
-          this.SET_DEVICE(object);
-          return;
+          this.SET_DEVICE(data.object);
+          break;
         case KEY.SERIALPORT:
-          this.SET_SERIALPORT(object);
-          return;
+          this.SET_SERIALPORT(data.object);
+          break;
         case KEY.MODBUS:
-          this.SET_MODBUS(object);
-          return;
+          this.SET_MODBUS(data.object);
+          break;
         case KEY.MODBUSPROFILE:
-          this.SET_MODBUSPROFILE(object);
-          return;
+          this.SET_MODBUSPROFILE(data.object);
+          break;
         case KEY.MODBUSRAW:
-          this.SET_MODBUSRAW(object);
-          return;
+          this.SET_MODBUSRAW(data.object);
+          break;
         case KEY.MODBUSBANK:
-          this.SET_MODBUSBANK(object);
-          return;
+          this.SET_MODBUSBANK(data.object);
+          break;
         case KEY.BUFFER:
-          this.SET_BUFFER(object);
-          return;
+          this.SET_BUFFER(data.object);
+          break;
         case KEY.EVENT:
-          this.SET_EVENT(object);
-          return;
+          this.SET_EVENT(data.object);
+          break;
         default:
-          return;
+          break;
       }
+      this.notify(data);
+    },
+    subscribe(listener: TMessageListener): () => void {
+      messageListeners.add(listener);
+      return () => {
+        messageListeners.delete(listener);
+      };
+    },
+    notify(data: TMessage) {
+      for (const listener of messageListeners) listener(data);
     },
     onSend(key: TKey | number, object?: object) {
       const store = useWebSocket();

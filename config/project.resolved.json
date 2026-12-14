@@ -4,7 +4,7 @@
     "name": "vuesp.kc868-a6",
     "board": "esp32",
     "buildProfile": "standard",
-    "firmwareVersion": "6.8.0",
+    "firmwareVersion": "6.10.0",
     "deviceName": "vuesp.kc868-a6",
     "defaultEnv": "esp32"
   },
@@ -14,21 +14,24 @@
     "ethernet": false,
     "modbus": true,
     "script": true,
-    "serial": true
+    "serial": true,
+    "storage": true
   },
   "enabledModules": [
     "dashboard",
     "discovery",
     "modbus",
     "script",
-    "serial"
+    "serial",
+    "storage"
   ],
   "firmware": {
     "files": [
       "src/discovery",
       "src/modbus",
       "src/runner",
-      "src/serial"
+      "src/serial",
+      "src/storage"
     ],
     "srcFilter": "+<*> -<tests/*>"
   },

@@ -23,6 +23,9 @@ firmware:
   srcFilter:
     exclude:
       - serial/*
+  protocol:
+    file: src/serial/protocol.h
+    structs: [SerialPort]
 
 web:
   servicePages:

@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-// Generates C++ bytecode fixtures from the TypeScript compiler.
+// Generates C++ bytecode fixtures from the packaged TypeScript compiler
+// (`vuesp-components/script/core`).
 // Run: node scripts/generators/bytecode-vectors.mjs
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-import { compile } from '../../vue/src/lib/script/compiler.ts';
 import { DEFAULT_MANIFEST } from '../../vue/src/lib/script/types.ts';
+
+const requireFromVue = createRequire(new URL('../../vue/package.json', import.meta.url));
+const { compile } = await import(requireFromVue.resolve('vuesp-components/script/core'));
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const outPath = path.join(root, 'src/tests/fixtures/bytecode_vectors.h');
@@ -103,9 +107,22 @@ lines.push('}  // namespace bytecode');
 lines.push('}  // namespace vuesp');
 lines.push('');
 
-fs.mkdirSync(path.dirname(outPath), { recursive: true });
-fs.writeFileSync(outPath, lines.join('\n'));
-console.log(`Wrote ${built.length} fixtures to ${path.relative(root, outPath)}`);
-for (const fixture of built) {
-  console.log(`  ${fixture.name}: ${fixture.bytes.length} bytes, stack ${fixture.stats?.stackMax ?? '?'}`);
+const content = lines.join('\n');
+const check = process.argv.includes('--check');
+
+if (check) {
+  const existing = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
+  if (existing !== content) {
+    console.error(`[bytecode-vectors] ${path.relative(root, outPath)} is out of date.`);
+    console.error('Run: node scripts/generators/bytecode-vectors.mjs');
+    process.exit(1);
+  }
+  console.log(`[bytecode-vectors] up to date (${built.length} fixtures)`);
+} else {
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, content);
+  console.log(`Wrote ${built.length} fixtures to ${path.relative(root, outPath)}`);
+  for (const fixture of built) {
+    console.log(`  ${fixture.name}: ${fixture.bytes.length} bytes, stack ${fixture.stats?.stackMax ?? '?'}`);
+  }
 }

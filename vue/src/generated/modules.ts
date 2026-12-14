@@ -1,7 +1,7 @@
 // AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.
 // Run: node scripts/generators/config.mjs
 
-export const ENABLED_MODULES = ["dashboard","discovery","modbus","script","serial"] as const;
+export const ENABLED_MODULES = ["dashboard","discovery","modbus","script","serial","storage"] as const;
 
 export const VUESP_MENU = [
   {

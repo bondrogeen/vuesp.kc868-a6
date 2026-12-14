@@ -90,7 +90,7 @@ const parseArgs = (argv) => {
 };
 
 const waitForScreen = async (page, name) => {
-  await page.waitForSelector('main h1', { timeout: 20_000 });
+  await page.waitForSelector('main h1, main', { timeout: 20_000 });
   await page.evaluate(() => document.fonts?.ready);
 
   if (['dashboard', 'script', 'settings', 'storage', 'gpio'].includes(name)) {

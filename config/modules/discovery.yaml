@@ -18,3 +18,6 @@ firmware:
   srcFilter:
     exclude:
       - discovery/*
+  protocol:
+    file: src/discovery/protocol/structs.h
+    structs: [Discovery]

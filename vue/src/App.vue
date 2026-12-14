@@ -112,9 +112,15 @@ import { useLocale } from '@/composables/useLocale';
 import { AppHeader, AppNotification, AppOverlay, AppAside, AppNav, AppProgress, BlockInfo, BlockStatus, VIcon } from 'vuesp-components/components';
 import PageBackdrop from '@/components/ui/PageBackdrop.vue';
 
+const route = useRoute();
 const { $t, setLocale } = useLocale();
 
-setLocale(localGet('locale') || navigator?.language);
+const bootLocale = route.query.locale?.toString();
+setLocale(
+  bootLocale === 'ru' || bootLocale === 'en'
+    ? bootLocale
+    : localGet('locale') || navigator?.language
+);
 
 const { isIframe } = useFrame();
 const { isConnect } = useSocket();
@@ -125,8 +131,6 @@ const appStore = useAppStore();
 
 const isSidebar = ref(false);
 const isSidebarRight = ref(false);
-
-const route = useRoute();
 
 const getMenu = computed(() => menu.value.map((i) => ({ ...i, name: $t(i.name) })));
 const info = computed(() => main.value.info);

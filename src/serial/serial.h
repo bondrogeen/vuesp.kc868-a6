@@ -3,6 +3,7 @@
 
 #include "../const/features.h"
 #include "../const/protocol.h"
+#include "protocol.h"
 
 void setupSerial();
 void loopSerial(uint32_t now);

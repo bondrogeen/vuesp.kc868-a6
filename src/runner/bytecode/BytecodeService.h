@@ -48,8 +48,12 @@ class BytecodeService {
   bool addData(const char* name, void* base, const DataField* fields, uint8_t count);
   void clearData();
 
-  String capabilitiesJson() const;
-  String listJson() const;
+  // Both documents are formatted into fixed static buffers (F9: no String
+  // growth on the heap). The pointer is valid until the same method is called
+  // again and is copied synchronously by the web response; nullptr means the
+  // generated limits outgrew the buffer and the caller must answer an error.
+  const char* capabilitiesJson() const;
+  const char* listJson() const;
 
  private:
   static constexpr uint8_t kCacheSlots = VBC_CACHE_SLOTS;

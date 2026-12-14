@@ -5,6 +5,7 @@
 #include "../config/ConfigStore.h"
 #include "../setup/serialSetup.h"
 #include "../tasks/tasks.h"
+#include "../utils/log.h"
 #include "../webserver/webserver.h"
 
 SerialPort serialPort = {KEY_SERIALPORT, CMD_GET, 0, 1, 9600, 8, 0, 1, 0, 0, 0, 0, 0, {}, {}};
@@ -53,7 +54,7 @@ static void saveConfig() {
       configStore.write("serial", &serialPort, sizeof(serialPort), CONFIG_SERIAL_VERSION);
 #if VUESP_LOG_LEVEL >= 1
   if (status != TConfigStatus::Ok) {
-    Serial.printf("[config] serial write: %d\n", (int)status);
+    VUESP_LOG(1, "[config] serial write: %d\n", (int)status);
   }
 #endif
 }

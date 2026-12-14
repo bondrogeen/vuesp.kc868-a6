@@ -1,9 +1,14 @@
 #include "./webserver.h"
 
 #include "../const/features.h"
+#include "../files/files_web.h"
+#include "../tasks/tasks.h"
+#include "../utils/log.h"
+#if VUESP_STORAGE_SD
+#include "../storage/storage_web.h"
+#endif
 #if VUESP_SCRIPT
-#include "../runner/bytecode/BytecodeService.h"
-#include "../runner/bytecode/BytecodePack.h"
+#include "../runner/bytecode/BytecodeHttp.h"
 #include "../runner/bytecode/ScriptProtocol.h"
 #endif
 
@@ -14,10 +19,6 @@
 
 #if VUESP_SERIAL
 #include "../serial/serial.h"
-#endif
-
-#if VUESP_SCRIPT
-using namespace vuesp::bytecode;
 #endif
 
 AsyncWebServer server(80);
@@ -51,7 +52,7 @@ static bool fragmentActive = false;
 static AsyncAuthenticationMiddleware basicAuth;
 static AsyncCorsMiddleware cors;
 
-String status(uint8_t state) {
+const char* status(uint8_t state) {
   return (state) ? "{\"state\":true}" : "{\"state\":false}";
 }
 
@@ -76,7 +77,7 @@ void wsSendTo(uint32_t id, uint8_t* message, size_t len) {
   if (ws.hasClient(id)) ws.binary(id, message, len);
 }
 
-void sendProgress(bool force = false) {
+void sendProgress(bool force) {
   if (ws.count() == 0) return;
 
   const uint32_t now = millis();
@@ -195,81 +196,20 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
   }
 }
 
-void onReqUpload(AsyncWebServerRequest* request) {
-  uint8_t method = request->method();
-  if (request->hasParam("file")) {
-    const AsyncWebParameter* p = request->getParam("file");
-    if (method == HTTP_GET)
-      if (LittleFS.exists(p->value())) return request->send(LittleFS, p->value(), String(), true);
-    if (method == HTTP_DELETE)
-      if (LittleFS.exists(p->value()) && (LittleFS.remove(p->value()) || LittleFS.rmdir(p->value()))) return request->send(200, RES_TYPE_JSON, status(1));
-  }
-  if (method == HTTP_POST && request->hasParam("format"))
-    if (LittleFS.format()) return request->send(200, RES_TYPE_JSON, status(1));
-
-  if (method == HTTP_POST) {
-    progress.size = 0;
-    progress.status = 0;
-    return request->send(200, RES_TYPE_JSON, status(1));
-  }
-  request->send(404, RES_TYPE_JSON, status(0));
-}
-
-void onUpload(AsyncWebServerRequest* request, String filename, size_t index, uint8_t* data, size_t len, bool final) {
-  const uint32_t MAX_FILE_SIZE = 5 * 1024 * 1024;
-
-  progress.size += len;
-  progress.status = !index ? 1 : 2;
-
-  if (progress.size > MAX_FILE_SIZE) {
-    if (request->_tempFile) {
-      request->_tempFile.close();
-      LittleFS.remove(filename);
-    }
-    progress.status = 0;
-    request->send(413, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  if (!index) {
-    progress.size = 0;
-    progress.length = request->contentLength();
-    if (request->contentLength() > MAX_FILE_SIZE) {
-      request->send(413, RES_TYPE_JSON, status(0));
-      return;
-    }
-
-    if (request->_tempFile) request->_tempFile.close();
-    request->_tempFile = LittleFS.open(filename, "w");
-    if (!request->_tempFile) {
-      request->send(500, RES_TYPE_JSON, status(0));
-      return;
-    }
-  }
-  if (len && request->_tempFile) {
-    if (progress.size <= MAX_FILE_SIZE) request->_tempFile.write(data, len);
-  }
-  if (final) {
-    if (request->_tempFile) request->_tempFile.close();
-  }
-  sendProgress(final);
-}
-
 void onReqUpdate(AsyncWebServerRequest* request) {
-  uint8_t isReboot = !Update.hasError();
+  // A POST without a file body never starts Update: hasError() is false, but nothing
+  // was written. Only treat the upload as successful when data actually arrived.
+  const bool ok = !Update.hasError() && progress.size > 0;
 #if VUESP_LOG_LEVEL >= 1
-  Serial.printf("[ota] result: %s, bytes=%u\n", isReboot ? "ok" : "error", (unsigned)progress.size);
+  VUESP_LOG(1, "[ota] result: %s, bytes=%u\n", ok ? "ok" : "error", (unsigned)progress.size);
 #endif
-  AsyncWebServerResponse* response = request->beginResponse(200, RES_TYPE_JSON, status(isReboot));
+  AsyncWebServerResponse* response = request->beginResponse(200, RES_TYPE_JSON, status(ok ? 1 : 0));
   response->addHeader("Connection", "close");
   request->send(response);
-  tasks[KEY_REBOOT] = true;
+  if (ok) tasks[KEY_REBOOT] = true;
 }
 
 void onUpdate(AsyncWebServerRequest* request, String filename, size_t index, uint8_t* data, size_t len, bool final) {
-  progress.size += len;
-  progress.status = !index ? 1 : 2;
-
   if (!index) {
     progress.size = 0;
     progress.length = request->contentLength();
@@ -281,10 +221,13 @@ void onUpdate(AsyncWebServerRequest* request, String filename, size_t index, uin
       return;
     }
 #if VUESP_LOG_LEVEL >= 1
-    Serial.printf("[ota] begin: %s, contentLength=%u\n", (cmd == 100) ? "littlefs" : "firmware",
-                  (unsigned)request->contentLength());
+    VUESP_LOG(1, "[ota] begin: %s, contentLength=%u\n", (cmd == 100) ? "littlefs" : "firmware",
+              (unsigned)request->contentLength());
 #endif
   }
+
+  progress.size += len;
+  progress.status = !index ? 1 : 2;
 
   if (!Update.hasError()) {
     size_t written = Update.write(data, len);
@@ -320,11 +263,6 @@ void onRecovery(AsyncWebServerRequest* request) {
   }
 }
 
-// void onGetData(AsyncWebServerRequest *request) {
-//   AsyncResponseStream *response = request->beginResponseStream("application/x-binary", sizeof(infoFS));
-//   response->write((const uint8_t *)&infoFS, sizeof(infoFS));
-//   request->send(response);
-// }
 void onRoot(AsyncWebServerRequest* request) {
   if (!LittleFS.exists("/www/index.html") && !LittleFS.exists("/www/index.html.gz")) {
     request->redirect("/recovery");
@@ -342,234 +280,52 @@ void onRedirectHome(AsyncWebServerRequest* request) {
   request->redirect("/");
 }
 
-#if VUESP_SCRIPT
-static const char kUploadTmp[] = "/tmp/upload.vbc";
-static const char kDownloadTmp[] = "/tmp/download.vbc";
-static File g_uploadFile;
-static bool g_uploadOpen = false;
-static uint32_t g_uploadLen = 0;
-static bool g_uploadFailed = false;
-static bool g_uploadHandedOff = false;
-static uint32_t g_uploadSeq = 0;
-static bool g_downloadBusy = false;
-
-static bool bytecodeNameFromRequest(AsyncWebServerRequest* request, String& name) {
-  const AsyncWebParameter* param = request->getParam("name");
-  if (!param) return false;
-  const String& value = param->value();
-  if (value.length() == 0 || value.length() >= kPackNameLen) return false;
-  name = value;
-  return true;
-}
-
-static uint16_t bytecodeRequestId(AsyncWebServerRequest* request) {
-  const AsyncWebParameter* param = request->getParam("request");
-  return param ? (uint16_t)param->value().toInt() : 0;
-}
-
-static bool readFull(File& file, uint8_t* buffer, uint16_t len) {
-  uint16_t offset = 0;
-  while (offset < len) {
-    const size_t read = file.read(buffer + offset, len - offset);
-    if (read == 0) return false;
-    offset = (uint16_t)(offset + read);
+// Hashed Vite build files (<name><hash>.js|css) are content-addressed: they can be cached
+// forever. LittleFS keeps them gzip-compressed, so the handler serves the .gz variant with
+// Content-Encoding. No directory split and no regex matcher (std::regex is too large for
+// ESP8266). Everything else falls through to the no-store static handler.
+class CachedAssetHandler : public AsyncWebHandler {
+ public:
+  bool canHandle(AsyncWebServerRequest* request) const override {
+    if (request->method() != HTTP_GET) return false;
+    const String url = request->url();
+    return url.endsWith(".js") || url.endsWith(".css");
   }
-  return true;
-}
 
-static void onBytecodeBody(AsyncWebServerRequest* request, uint8_t* data,
-                           size_t len, size_t index, size_t total) {
-  if (index == 0) {
-    if (g_uploadOpen || scriptProtocol.isBusy()) {
-      request->_tempObject = (void*)1;
+  void handleRequest(AsyncWebServerRequest* request) override {
+    const String url = request->url();
+    const char* type = url.endsWith(".js") ? "application/javascript" : "text/css";
+    const String plain = String("/www") + url;
+    const String packed = plain + ".gz";
+
+    if (LittleFS.exists(packed)) {
+      AsyncWebServerResponse* response = request->beginResponse(LittleFS, packed, type);
+      response->addHeader("Content-Encoding", "gzip");
+      response->addHeader("Cache-Control", "public, max-age=31536000, immutable");
+      request->send(response);
       return;
     }
-    const uint32_t seq = ++g_uploadSeq;
-    g_uploadLen = 0;
-    g_uploadFailed = false;
-    g_uploadHandedOff = false;
-    LittleFS.remove(kUploadTmp);
-    g_uploadFile = LittleFS.open(kUploadTmp, "w");
-    g_uploadOpen = (bool)g_uploadFile;
-    if (!g_uploadOpen) {
-      g_uploadFailed = true;
+    if (LittleFS.exists(plain)) {
+      AsyncWebServerResponse* response = request->beginResponse(LittleFS, plain, type);
+      response->addHeader("Cache-Control", "public, max-age=31536000, immutable");
+      request->send(response);
       return;
     }
-    request->onDisconnect([seq]() {
-      if (seq != g_uploadSeq) return;
-      if (g_uploadOpen) {
-        g_uploadFile.close();
-        g_uploadOpen = false;
-      }
-      if (!g_uploadHandedOff) LittleFS.remove(kUploadTmp);
-    });
+    request->send(404);
   }
+};
 
-  if (!g_uploadOpen) {
-    g_uploadFailed = true;
-    return;
+// Unknown /api/* paths are a client error, not SPA navigation.
+class ApiNotFoundHandler : public AsyncWebHandler {
+ public:
+  bool canHandle(AsyncWebServerRequest* request) const override {
+    const String url = request->url();
+    return url == "/api" || url.startsWith("/api/");
   }
-  if ((total > 0 && total > kMaxCodeBytes) ||
-      g_uploadLen + len > kMaxCodeBytes) {
-    g_uploadFailed = true;
-    return;
-  }
-  if (g_uploadFile.write(data, len) != len) {
-    g_uploadFailed = true;
-    return;
-  }
-  g_uploadLen += (uint32_t)len;
-}
-
-static void onBytecodePost(AsyncWebServerRequest* request) {
-  if (request->_tempObject == (void*)1) {
-    request->send(409, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  if (g_uploadFile) {
-    g_uploadFile.close();
-    g_uploadFile = File();
-  }
-  g_uploadOpen = false;
-
-  String name;
-  if (!bytecodeNameFromRequest(request, name)) {
-    LittleFS.remove(kUploadTmp);
-    request->send(400, RES_TYPE_JSON, status(0));
-    return;
-  }
-  if (g_uploadFailed) {
-    LittleFS.remove(kUploadTmp);
-    request->send(413, RES_TYPE_JSON, status(0));
-    return;
-  }
-  if (g_uploadLen == 0) {
-    LittleFS.remove(kUploadTmp);
-    request->send(400, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  const AsyncWebParameter* run = request->getParam("run");
-  const uint8_t flags = (run && run->value() == "1") ? SCRIPT_FLAG_RUN : 0;
-  const uint16_t requestId = bytecodeRequestId(request);
-  if (!scriptProtocol.queueSave(name.c_str(), requestId, flags)) {
-    LittleFS.remove(kUploadTmp);
-    request->send(409, RES_TYPE_JSON, status(0));
-    return;
-  }
-  g_uploadHandedOff = true;
-
-  char body[48];
-  snprintf(body, sizeof(body), "{\"state\":true,\"request\":%u}",
-           (unsigned)requestId);
-  request->send(202, RES_TYPE_JSON, body);
-}
-
-static void onBytecodeGet(AsyncWebServerRequest* request) {
-  String name;
-  if (!bytecodeNameFromRequest(request, name)) {
-    request->send(400, RES_TYPE_JSON, status(0));
-    return;
-  }
-  if (g_downloadBusy) {
-    request->send(409, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  File pack = LittleFS.open("/www/scripts.bc", "r");
-  if (!pack) {
+  void handleRequest(AsyncWebServerRequest* request) override {
     request->send(404, RES_TYPE_JSON, status(0));
-    return;
   }
-
-  uint8_t header[kPackHeaderSize];
-  if (!readFull(pack, header, sizeof(header))) {
-    pack.close();
-    request->send(404, RES_TYPE_JSON, status(0));
-    return;
-  }
-  const uint16_t tocSize = readU16(header + 8);
-  if (tocSize > (uint16_t)kPackMaxEntries * kPackEntrySize) {
-    pack.close();
-    request->send(404, RES_TYPE_JSON, status(0));
-    return;
-  }
-  const uint16_t tocTotal = (uint16_t)(kPackHeaderSize + tocSize);
-  uint8_t toc[kPackHeaderSize + (uint16_t)kPackMaxEntries * kPackEntrySize];
-  if (!pack.seek(0) || !readFull(pack, toc, tocTotal)) {
-    pack.close();
-    request->send(404, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  PackView view;
-  PackError parseError;
-  if (!parsePackToc(toc, tocTotal, (uint32_t)pack.size(), view, parseError)) {
-    pack.close();
-    request->send(404, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  uint16_t index = 0;
-  if (!findPackEntry(view, name.c_str(), index)) {
-    pack.close();
-    request->send(404, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  PackEntry entry;
-  if (!getPackEntry(view, index, entry) || !pack.seek(entry.codeOff)) {
-    pack.close();
-    request->send(404, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  LittleFS.remove(kDownloadTmp);
-  File out = LittleFS.open(kDownloadTmp, "w");
-  if (!out) {
-    pack.close();
-    request->send(500, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  uint8_t buffer[64];
-  uint16_t remaining = entry.codeLen;
-  bool ok = true;
-  while (remaining > 0) {
-    const uint16_t chunk =
-        remaining > sizeof(buffer) ? (uint16_t)sizeof(buffer) : remaining;
-    if (!readFull(pack, buffer, chunk) || out.write(buffer, chunk) != chunk) {
-      ok = false;
-      break;
-    }
-    remaining = (uint16_t)(remaining - chunk);
-  }
-  pack.close();
-  out.close();
-
-  if (!ok) {
-    LittleFS.remove(kDownloadTmp);
-    request->send(500, RES_TYPE_JSON, status(0));
-    return;
-  }
-
-  g_downloadBusy = true;
-  request->onDisconnect([]() {
-    g_downloadBusy = false;
-    LittleFS.remove(kDownloadTmp);
-  });
-  request->send(LittleFS, kDownloadTmp, "application/octet-stream", true);
-}
-
-static void onBytecodeCapabilities(AsyncWebServerRequest* request) {
-  request->send(200, RES_TYPE_JSON, bytecodeService.capabilitiesJson());
-}
-
-static void onBytecodeList(AsyncWebServerRequest* request) {
-  request->send(200, RES_TYPE_JSON, bytecodeService.listJson());
-}
-#endif
+};
 
 void setupServer() {
 
@@ -577,19 +333,33 @@ void setupServer() {
   server.addHandler(&ws);
 
   server.on("/", HTTP_GET, onRoot);
-  server.serveStatic("/assets/", LittleFS, "/www/assets/").setCacheControl("public, max-age=31536000, immutable");
+  // Content-addressed build files get an immutable cache; index.html and default.json keep
+  // no-store through the static handler below.
+  static CachedAssetHandler cachedAssets;
+  server.addHandler(&cachedAssets);
   server.serveStatic("/", LittleFS, "/www/").setCacheControl("no-store");
 
-  server.on("/fs", HTTP_ANY, onReqUpload, onUpload);
-  server.on("/update", HTTP_POST, onReqUpdate, onUpdate);
+  server.on("/api/fs", HTTP_ANY, onFsRequest, onFsUpload);
+#if VUESP_STORAGE_SD
+  server.on("/api/sd/info", HTTP_GET, onSdInfo);
+  server.on("/api/sd/list", HTTP_GET, onSdList);
+  server.on("/api/sd/mkdir", HTTP_POST, onSdMkdir);
+  server.on("/api/sd/rename", HTTP_POST, onSdRename);
+  server.on("/api/sd/format", HTTP_POST, onSdFormat);
+  server.on("/api/sd", HTTP_ANY, onSdRequest, onSdUpload);
+  server.on("/api/copy", HTTP_ANY, onCopyFile);
+#endif
+  server.on("/api/update", HTTP_POST, onReqUpdate, onUpdate);
   server.on("/recovery", HTTP_GET, onRecovery);
 
 #if VUESP_SCRIPT
-  server.on("/vm/bytecode", HTTP_POST, onBytecodePost, nullptr, onBytecodeBody);
-  server.on("/vm/bytecode", HTTP_GET, onBytecodeGet);
-  server.on("/vm/capabilities", HTTP_GET, onBytecodeCapabilities);
-  server.on("/vm/list", HTTP_GET, onBytecodeList);
+  setupBytecodeHttp(server);
 #endif
+
+  // Unknown /api/* paths are a client error, not SPA navigation: this handler sits
+  // after every API route and before the wildcard SPA fallback.
+  static ApiNotFoundHandler apiNotFound;
+  server.addHandler(&apiNotFound);
 
   server.on("*", HTTP_ANY, onRoot);
 

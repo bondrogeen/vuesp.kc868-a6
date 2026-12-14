@@ -3,13 +3,17 @@ import { event } from '@/assets/js/';
 import Queue from '@/assets/js/queue';
 
 import { useStore } from '@/composables/useStore';
+import { useWebSocketStore } from '@/stores/WebSocketStore';
 
 import type { TMessage, TSend } from '@/types';
 import type { TKey } from '@/generated/protocol';
 
 export const useConnection = (init?: (send: TSend) => void, messages?: (message: TMessage) => void) => {
   const store = useStore();
+  const webSocketStore = useWebSocketStore();
 
+  // Queue is a rate limiter (one frame per 100 ms), not an outbound buffer:
+  // wsSend drops frames while the socket is not OPEN, so a late send is lost.
   const queue = new Queue<{ key: TKey | number; object?: object }>(100, ({ key, object }) => {
     store.wsSend(key, object);
   });
@@ -22,12 +26,9 @@ export const useConnection = (init?: (send: TSend) => void, messages?: (message:
     if (!store.isInit.value && init) init(onSend);
   };
 
-  const onMessages = (message: TMessage) => {
-    messages?.(message);
-  };
+  const unsubscribe = messages ? webSocketStore.subscribe(messages) : null;
 
   event.on('init', onInit);
-  if (messages) event.on('messages', onMessages);
 
   onMounted(() => {
     if (store.isInit.value && init) init(onSend);
@@ -35,7 +36,7 @@ export const useConnection = (init?: (send: TSend) => void, messages?: (message:
 
   onUnmounted(() => {
     event.off('init', onInit);
-    if (messages) event.off('messages', onMessages);
+    unsubscribe?.();
   });
 
   return { ...store, onSend };

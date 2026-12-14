@@ -104,9 +104,7 @@ export default defineConfig(({ mode }) => {
   const authLogin = env.VITE_AUTH_LOGIN;
   const authPassword = env.VITE_AUTH_PASSWORD;
   const ip = env.VITE_IP;
-  const url = authLogin && authPassword ? `${authLogin}:${authPassword}@${ip}` : ip;
   const authHeader = authLogin && authPassword ? `Basic ${Buffer.from(`${authLogin}:${authPassword}`).toString('base64')}` : undefined;
-  console.log(url);
 
   return {
     base: mode === 'demo' ? '/demo-app/' : '/',
@@ -122,10 +120,14 @@ export default defineConfig(({ mode }) => {
       },
       rollupOptions: {
         output: {
-          inlineDynamicImports: true,
-          entryFileNames: `assets/[name][hash].js`,
-          chunkFileNames: `assets/[name][hash].js`,
-          assetFileNames: `assets/[name][hash].[ext]`,
+          // Firmware ships a single JS file from SPIFFS (scripts/compress.mjs); the demo build is
+          // served over HTTP and keeps `@/demo/runtime` (guarded by MODE === 'demo' in main.ts)
+          // plus the routes as separate chunks.
+          // Files go to the output root: each LittleFS directory costs 16 KB of metadata blocks.
+          inlineDynamicImports: mode !== 'demo',
+          entryFileNames: `[name][hash].js`,
+          chunkFileNames: `[name][hash].js`,
+          assetFileNames: `[name][hash].[ext]`,
         },
       },
     },
@@ -135,6 +137,9 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       Components(),
     ],
+    optimizeDeps: {
+      exclude: ['vuesp-components'],
+    },
     resolve: {
       dedupe: ['vue', 'vue-router', 'pinia'],
       extensions: ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json', '.vue'],
@@ -153,17 +158,7 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           headers: authHeader ? { Authorization: authHeader } : undefined,
         },
-        '/fs': {
-          target: `http://${ip}`,
-          changeOrigin: true,
-          headers: authHeader ? { Authorization: authHeader } : undefined,
-        },
-        '/update': {
-          target: `http://${ip}`,
-          changeOrigin: true,
-          headers: authHeader ? { Authorization: authHeader } : undefined,
-        },
-        '/vm': {
+        '/api': {
           target: `http://${ip}`,
           changeOrigin: true,
           headers: authHeader ? { Authorization: authHeader } : undefined,

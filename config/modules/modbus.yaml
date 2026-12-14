@@ -24,8 +24,9 @@ firmware:
   srcFilter:
     exclude:
       - modbus/*
-  defines:
-    VUESP_MODBUS: 1
+  protocol:
+    file: src/modbus/protocol.h
+    structs: [ModbusDevice, ModbusPoint, ModbusProfile, ModbusBank, ModbusRaw, Modbus]
 
 web:
   servicePages:

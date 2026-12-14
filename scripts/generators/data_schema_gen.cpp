@@ -5,16 +5,7 @@
 
 #include <stdio.h>
 
-static void printString(const char* value) {
-  putchar('"');
-  if (value) {
-    for (const char* p = value; *p; p++) {
-      if (*p == '"' || *p == '\\') putchar('\\');
-      putchar(*p);
-    }
-  }
-  putchar('"');
-}
+#include "gen_common.h"
 
 static const char* kindName(uint8_t kind) {
   switch (kind) {
