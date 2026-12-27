@@ -19,15 +19,7 @@ constexpr uint16_t PORT_ALL_NOT_DAC_AND_ADC =
 #define GPIO_INTERRUPT_FALLING 2
 #define GPIO_INTERRUPT_CHANGE 3
 
-#define LONG_PRESS_TIME 1000
-#define REPEAT_START_TIME 2000
-#define REPEAT_INTERVAL 100
-#define CLICK_WINDOW 200
-
-#define EVENT_NONE 0
-#define EVENT_LONG_PRESS 1
-#define EVENT_REPEAT 2
-#define EVENT_CLICK 3
+#include "./button.h"
 
 #include <OneWire.h>
 
@@ -42,6 +34,7 @@ uint16_t getValue(uint8_t gpio, uint16_t& value);
 void setValue(uint8_t gpio, uint16_t value);
 void setValue(uint8_t gpio, uint16_t value, uint8_t mode);
 void updatePort(uint8_t gpio, uint16_t value);
+void gpioReservePin(uint8_t gpio);
 
 extern Port ports[];
 extern int ports_len;

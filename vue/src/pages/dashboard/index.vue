@@ -14,7 +14,7 @@
 
     <VDragDrop :items="dashboard" class="grid grid-cols-[repeat(auto-fill,_minmax(130px,_1fr))] gap-4" @update:items="dashboard = $event">
       <template #default="{ item }">
-        <component v-if="getComponent(item)" :is="getComponent(item)" v-bind="getState(item)" @setState="setState(item, $event)" @edit="onDialog(getState(item))" @clone="onClone(item)" @update="onUpdate">
+        <component v-if="getComponent(item)" :is="getComponent(item)" v-bind="getState(item)" :class="duplicateIdSet.has(item.id) ? 'ring-1 ring-red-main' : ''" @setState="setState(item, $event)" @edit="onDialog(getState(item))" @clone="onClone(item)" @update="onUpdate">
           <template #icon="{ icon, value }">
             <div class="size-full" :class="value ? 'animate-shake' : ''">
               <VIcons :name="icon" />
@@ -50,12 +50,14 @@
 import type { IListItem, IDashboardItem, TMessage } from '@/types';
 import type { Ref } from 'vue';
 
-import { ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { setStateItem, getStateItem } from 'vuesp-components/dashboard';
+import { useToast } from 'vuesp-components/composables';
 import { clone, randomString } from 'vuesp-components/helpers';
 import { useFetch } from '@vueuse/core';
 
 import { KEY, PATH_FS } from '@/utils/const';
+import { findDuplicateIds } from '@/utils/dashboardDuplicates';
 import { CMD, PORT } from '@/generated/protocol';
 
 import { useConnection } from '@/composables/useConnection';
@@ -78,6 +80,34 @@ const { dashboard, main, onSend } = useConnection((send) => {
   send(KEY.DISCOVERY, { command: CMD.GET });
   send(KEY.MODBUSPROFILE, { command: CMD.GET });
   send(KEY.MODBUS, { command: CMD.GET });
+});
+
+const duplicateIds = computed(() => findDuplicateIds(dashboard.value));
+const duplicateIdSet = computed(() => new Set(duplicateIds.value));
+
+const { warning: warn, remove: removeToast } = useToast();
+
+let duplicateToastId: number | null = null;
+let duplicateToastKey = '';
+
+const syncDuplicateToast = (ids: string[]) => {
+  const key = ids.join(',');
+
+  if (key === duplicateToastKey) return;
+  duplicateToastKey = key;
+
+  if (duplicateToastId !== null) {
+    removeToast(duplicateToastId);
+    duplicateToastId = null;
+  }
+
+  if (key) duplicateToastId = warn($t('dashboard.duplicateIds', { ids: key }));
+};
+
+watch(duplicateIds, syncDuplicateToast, { immediate: true });
+
+onBeforeUnmount(() => {
+  if (duplicateToastId !== null) removeToast(duplicateToastId);
 });
 
 const dialogItem = ref(false);

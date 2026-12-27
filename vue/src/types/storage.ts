@@ -33,6 +33,9 @@ export interface IStorageAdapter {
   remove(path: string[], file: IStorageFile): Promise<boolean>;
   format(fatType?: 16 | 32): Promise<boolean>;
   download(path: string[], file: IStorageFile): void;
+  // Inline URLs are used for native viewing in a new tab and for bulk ZIP
+  // downloads. Without inline the endpoint keeps its attachment behavior.
+  fileUrl(path: string[], file: IStorageFile, inline?: boolean): string;
   confirmRemove(path: string[], file: IStorageFile): string | null;
   filePath(path: string[], file: IStorageFile): string;
   dirPath(path: string[]): string;

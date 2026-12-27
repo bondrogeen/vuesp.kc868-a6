@@ -5,12 +5,12 @@
 
 export const PROTOCOL_VERSION = 2;
 
-export const MODULES = ['dashboard', 'discovery', 'modbus', 'script', 'serial', 'storage'] as const;
+export const MODULES = ['dashboard', 'discovery', 'i2c', 'modbus', 'script', 'serial', 'storage'] as const;
 export type TModule = (typeof MODULES)[number];
 
 export const ENUMS = {
-  KEY: { INIT: 0, SETTINGS: 1, INFO: 2, PING: 3, SCAN: 4, PROGRESS: 5, FILES: 6, REBOOT: 7, EVENT: 8, PORT: 9, MESSAGE: 10, DALLAS: 11, BUFFER: 12, DEVICE: 13, DISCOVERY: 14, MODBUS: 15, MODBUSPROFILE: 16, MODBUSRAW: 17, SCRIPTCMD: 18, SCRIPTSTATUS: 19, SERIALPORT: 20, MODBUSBANK: 21 },
-  CMD: { NONE: 0, GET: 1, SET: 2, GET_ALL: 3, CHANGE: 4, RESTORE: 5, READ: 6, WRITE: 7, INPUTS: 8, SAVE: 254 },
+  KEY: { INIT: 0, SETTINGS: 1, INFO: 2, PING: 3, SCAN: 4, PROGRESS: 5, FILES: 6, REBOOT: 7, EVENT: 8, PORT: 9, MESSAGE: 10, DALLAS: 11, BUFFER: 12, DEVICE: 13, DISCOVERY: 14, MODBUS: 15, MODBUSPROFILE: 16, MODBUSRAW: 17, SCRIPTCMD: 18, SCRIPTSTATUS: 19, SERIALPORT: 20, MODBUSBANK: 21, I2C: 22, VARS: 23 },
+  CMD: { NONE: 0, GET: 1, SET: 2, GET_ALL: 3, CHANGE: 4, RESTORE: 5, READ: 6, WRITE: 7, SCAN: 8, INPUTS: 9, SAVE: 254 },
   SCRIPTACT: { STATUS: 0, RUN: 1, STOP: 2, STOP_ALL: 3, REMOVE: 4, SAVE: 5 },
   SCRIPTRES: { OK: 0, NOT_FOUND: 1, INVALID: 2, BUSY: 3, IO: 4, CRC: 5, VERIFY: 6, NO_SPACE: 7, NO_CACHE: 8 },
   SCRIPT: { STATE_ACTIVE: 1, STATE_LOADED: 2, STATE_ERROR: 4, STATE_BOOT: 8 },
@@ -134,9 +134,12 @@ export const STRUCTS = {
     { name: 'command', type: 'uint8_t' },
     { name: 'isPressed', type: 'uint8_t' },
     { name: 'count', type: 'uint8_t' },
-    { name: 'empty', type: 'uint8_t' },
+    { name: 'debounce', type: 'uint8_t' },
     { name: 'valueOld', type: 'uint16_t' },
     { name: 'pressStart', type: 'uint32_t' },
+    { name: 'role', type: 'uint8_t' },
+    { name: 'channel', type: 'uint8_t' },
+    { name: 'owner', type: 'uint8_t' },
   ],
   Message: [
     { name: 'key', type: 'uint8_t' },
@@ -184,6 +187,19 @@ export const STRUCTS = {
     { name: 'id', type: 'uint32_t' },
     { name: 'ip', type: 'uint32_t' },
     { name: 'lastSeen', type: 'uint32_t' },
+  ],
+  I2c: [
+    { name: 'key', type: 'uint8_t' },
+    { name: 'command', type: 'uint8_t' },
+    { name: 'status', type: 'uint8_t' },
+    { name: 'address', type: 'uint8_t' },
+    { name: 'reg', type: 'uint8_t' },
+    { name: 'flags', type: 'uint8_t' },
+    { name: 'length', type: 'uint8_t' },
+    { name: 'reserved', type: 'uint8_t' },
+    { name: 'elapsed', type: 'uint16_t' },
+    { name: 'data', type: 'uint8_t', dimensions: [112] },
+    { name: 'frequencyKhz', type: 'uint16_t' },
   ],
   ModbusDevice: [
     { name: 'id', type: 'char', dimensions: [12] },
@@ -266,6 +282,7 @@ export const STRUCTS = {
     { name: 'pad', type: 'uint8_t', dimensions: [2] },
     { name: 'value', type: 'double' },
     { name: 'text', type: 'char', dimensions: [16] },
+    { name: 'channel', type: 'uint8_t' },
   ],
   ScriptCmd: [
     { name: 'key', type: 'uint8_t' },
@@ -284,6 +301,37 @@ export const STRUCTS = {
     { name: 'errorPc', type: 'uint16_t' },
     { name: 'name', type: 'char', dimensions: [16] },
   ],
+  Vars: [
+    { name: 'key', type: 'uint8_t' },
+    { name: 'command', type: 'uint8_t' },
+    { name: 'u0', type: 'uint32_t' },
+    { name: 'u1', type: 'uint32_t' },
+    { name: 'u2', type: 'uint32_t' },
+    { name: 'u3', type: 'uint32_t' },
+    { name: 'u4', type: 'uint32_t' },
+    { name: 'u5', type: 'uint32_t' },
+    { name: 'u6', type: 'uint32_t' },
+    { name: 'u7', type: 'uint32_t' },
+    { name: 'u8', type: 'uint32_t' },
+    { name: 'u9', type: 'uint32_t' },
+    { name: 'i0', type: 'int32_t' },
+    { name: 'i1', type: 'int32_t' },
+    { name: 'i2', type: 'int32_t' },
+    { name: 'i3', type: 'int32_t' },
+    { name: 'i4', type: 'int32_t' },
+    { name: 'i5', type: 'int32_t' },
+    { name: 'i6', type: 'int32_t' },
+    { name: 'i7', type: 'int32_t' },
+    { name: 'i8', type: 'int32_t' },
+    { name: 'i9', type: 'int32_t' },
+    { name: 'f0', type: 'float' },
+    { name: 'f1', type: 'float' },
+    { name: 'f2', type: 'float' },
+    { name: 'f3', type: 'float' },
+    { name: 'f4', type: 'float' },
+    { name: 's0', type: 'char', dimensions: [32] },
+    { name: 's1', type: 'char', dimensions: [32] },
+  ],
   SerialPort: [
     { name: 'key', type: 'uint8_t' },
     { name: 'command', type: 'uint8_t' },
@@ -300,6 +348,7 @@ export const STRUCTS = {
     { name: 'txLen', type: 'uint16_t' },
     { name: 'rx', type: 'uint8_t', dimensions: [128] },
     { name: 'tx', type: 'uint8_t', dimensions: [128] },
+    { name: 'channel', type: 'uint8_t' },
   ],
 } as const;
 
@@ -414,9 +463,12 @@ export interface IPort {
   command: TCommand;
   isPressed: number;
   count: number;
-  empty: number;
+  debounce: number;
   valueOld: number;
   pressStart: number;
+  role: number;
+  channel: number;
+  owner: number;
 }
 
 export interface IMessage {
@@ -469,6 +521,20 @@ export interface IDiscovery {
   id: number;
   ip: number;
   lastSeen: number;
+}
+
+export interface II2c {
+  key?: number;
+  command: TCommand;
+  status: number;
+  address: number;
+  reg: number;
+  flags: number;
+  length: number;
+  reserved: number;
+  elapsed: number;
+  data: number[];
+  frequencyKhz: number;
 }
 
 export interface IModbusDevice {
@@ -557,6 +623,7 @@ export interface IModbus {
   pad: number[];
   value: number;
   text: string;
+  channel: number;
 }
 
 export interface IScriptCmd {
@@ -578,6 +645,38 @@ export interface IScriptStatus {
   name: string;
 }
 
+export interface IVars {
+  key?: number;
+  command: TCommand;
+  u0: number;
+  u1: number;
+  u2: number;
+  u3: number;
+  u4: number;
+  u5: number;
+  u6: number;
+  u7: number;
+  u8: number;
+  u9: number;
+  i0: number;
+  i1: number;
+  i2: number;
+  i3: number;
+  i4: number;
+  i5: number;
+  i6: number;
+  i7: number;
+  i8: number;
+  i9: number;
+  f0: number;
+  f1: number;
+  f2: number;
+  f3: number;
+  f4: number;
+  s0: string;
+  s1: string;
+}
+
 export interface ISerialPort {
   key?: number;
   command: TCommand;
@@ -594,6 +693,7 @@ export interface ISerialPort {
   txLen: number;
   rx: number[];
   tx: number[];
+  channel: number;
 }
 
 export interface IMessageMap {
@@ -618,6 +718,8 @@ export interface IMessageMap {
   SCRIPTSTATUS: IScriptStatus;
   SERIALPORT: ISerialPort;
   MODBUSBANK: IModbusBank;
+  I2C: II2c;
+  VARS: IVars;
 }
 
 export type TMessage =
@@ -641,4 +743,6 @@ export type TMessage =
   | { key: typeof KEY.SCRIPTCMD; object: IScriptCmd }
   | { key: typeof KEY.SCRIPTSTATUS; object: IScriptStatus }
   | { key: typeof KEY.SERIALPORT; object: ISerialPort }
-  | { key: typeof KEY.MODBUSBANK; object: IModbusBank };
+  | { key: typeof KEY.MODBUSBANK; object: IModbusBank }
+  | { key: typeof KEY.I2C; object: II2c }
+  | { key: typeof KEY.VARS; object: IVars };

@@ -97,4 +97,5 @@ struct Modbus {
   uint8_t pad[2];
   double value;
   char text[16];
+  uint8_t channel;  // Selected UART channel (1..2), 0 = not selected/none.
 };

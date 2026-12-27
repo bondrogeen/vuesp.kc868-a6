@@ -111,6 +111,21 @@ const cString = (value) =>
     .replace(/\n/g, '\\n')
     .replace(/\r/g, '\\r')}"`;
 
+const isS3ReservedPin = (pin) =>
+  pin === 19 || pin === 20 || (pin >= 22 && pin <= 37) || pin === 43 || pin === 44;
+
+// Board-specific pin defaults come from vuesp.config.yaml; default to non-S3.
+const configPath = join(root, 'vuesp.config.yaml');
+let projectBoard = '';
+if (existsSync(configPath)) {
+  try {
+    projectBoard = String(YAML.parse(readFileSync(configPath, 'utf8'))?.project?.board ?? '');
+  } catch {
+    projectBoard = '';
+  }
+}
+const isS3 = projectBoard === 'esp32-s3';
+
 const path = join(root, 'config/modbus/map.yaml');
 if (!existsSync(path)) {
   console.error(`[modbus-map] missing ${path}`);
@@ -131,8 +146,8 @@ const roleName = string(rawHardware.role, 'off', 'hardware.role');
 if (!ROLES[roleName]) fail(`hardware.role: expected ${Object.keys(ROLES).join(', ')}`);
 const hardware = {
   role: ROLES[roleName] ?? ROLES.off,
-  rx: integer(rawHardware.rx, 27, 'hardware.rx', 0, 48),
-  tx: integer(rawHardware.tx, 14, 'hardware.tx', 0, 48),
+  rx: integer(rawHardware.rx, isS3 ? 16 : 27, 'hardware.rx', 0, 48),
+  tx: integer(rawHardware.tx, isS3 ? 17 : 14, 'hardware.tx', 0, 48),
   de: integer(rawHardware.de, -1, 'hardware.de', -1, 48),
   coils: {
     count: integer(rawHardware.coils?.count, 0, 'hardware.coils.count', 0, 64),
@@ -154,6 +169,16 @@ for (const section of ['coils', 'discretes']) {
     fail(`hardware.${section}.source: expected "output" or "input"`);
   }
 }
+if (isS3) {
+  for (const pin of ['rx', 'tx']) {
+    if (isS3ReservedPin(hardware[pin])) {
+      fail(`hardware.${pin}: GPIO ${hardware[pin]} is reserved on esp32-s3`);
+    }
+  }
+  if (hardware.de >= 0 && isS3ReservedPin(hardware.de)) {
+    fail(`hardware.de: GPIO ${hardware.de} is reserved on esp32-s3`);
+  }
+}
 for (const section of ['adc', 'dac']) {
   const items = Array.isArray(rawHardware[section]) ? rawHardware[section] : [];
   hardware[section] = items.map((item, index) => {
@@ -162,11 +187,18 @@ for (const section of ['adc', 'dac']) {
       fail(`${label}: expected object`);
       return { gpio: 0, register: 0 };
     }
+    const gpio = integer(item.gpio, null, `${label}.gpio`, 0, 48);
+    if (isS3 && section === 'adc' && gpio !== null && (gpio < 1 || gpio > 18)) {
+      fail(`${label}.gpio: GPIO ${gpio} is not an ADC pin on esp32-s3`);
+    }
     return {
-      gpio: integer(item.gpio, null, `${label}.gpio`, 0, 48) ?? 0,
+      gpio: gpio ?? 0,
       register: integer(item.register, null, `${label}.register`, 0, 65535) ?? 0,
     };
   });
+}
+if (isS3 && hardware.dac.length > 0) {
+  fail('hardware.dac: DAC is not supported on esp32-s3');
 }
 
 const rawSystem = Array.isArray(rawHardware.system) ? rawHardware.system : [];

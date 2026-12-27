@@ -7,9 +7,9 @@
 #define VUESP_CONFIG_VERSION 1
 #define VUESP_PROJECT_NAME "vuesp.kc868-a6"
 #define VUESP_BOARD 2
-#define VUESP_FIRMWARE_MAJOR 6
-#define VUESP_FIRMWARE_MINOR 10
-#define VUESP_FIRMWARE_PATCH 0
+#define VUESP_FIRMWARE_MAJOR 7
+#define VUESP_FIRMWARE_MINOR 1
+#define VUESP_FIRMWARE_PATCH 2
 
 // Features. Build flags may override these values.
 #ifndef VUESP_DASHBOARD
@@ -20,6 +20,9 @@
 #endif
 #ifndef VUESP_ETHERNET
 #define VUESP_ETHERNET 0
+#endif
+#ifndef VUESP_I2C
+#define VUESP_I2C 1
 #endif
 #ifndef VUESP_MODBUS
 #define VUESP_MODBUS 1
@@ -32,6 +35,9 @@
 #endif
 #ifndef VUESP_STORAGE
 #define VUESP_STORAGE 1
+#endif
+#ifndef VUESP_USB
+#define VUESP_USB 0
 #endif
 
 // Storage sub-features (LittleFS browser and optional SD card).
@@ -61,6 +67,20 @@
 #endif
 #ifndef VUESP_STORAGE_SD_FORMAT
 #define VUESP_STORAGE_SD_FORMAT 0
+#endif
+
+// USB UART bridge pins (usb.uartBridge).
+#ifndef VUESP_USB_UART_TX
+#define VUESP_USB_UART_TX 17
+#endif
+#ifndef VUESP_USB_UART_RX
+#define VUESP_USB_UART_RX 18
+#endif
+#ifndef VUESP_USB_UART_EN
+#define VUESP_USB_UART_EN 4
+#endif
+#ifndef VUESP_USB_UART_BOOT
+#define VUESP_USB_UART_BOOT 5
 #endif
 
 // Logging and network defaults.
@@ -137,7 +157,7 @@
 #define DEF_DEVICE_NAME "vuesp.kc868-a6"
 #endif
 #ifndef DEF_DEVICE_FIRMWARE
-#define DEF_DEVICE_FIRMWARE {6, 10, 0}
+#define DEF_DEVICE_FIRMWARE {7, 1, 2}
 #endif
 #ifndef DEF_BOARD
 #define DEF_BOARD 2

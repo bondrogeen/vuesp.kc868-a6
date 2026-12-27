@@ -11,14 +11,23 @@
 #include "../runner/bytecode/BytecodeHttp.h"
 #include "../runner/bytecode/ScriptProtocol.h"
 #endif
+#if VUESP_DISCOVERY
+#include "../discovery/PeerRpcHttp.h"
+#endif
 
 #if VUESP_MODBUS
 #include "../modbus/modbus.h"
 #include "../modbus/modbus_raw.h"
 #endif
 
+#if VUESP_I2C
+#include "../i2c/i2c_service.h"
+#endif
 #if VUESP_SERIAL
 #include "../serial/serial.h"
+#endif
+#if VUESP_USB
+#include "../usb/usb.h"
 #endif
 
 AsyncWebServer server(80);
@@ -54,6 +63,26 @@ static AsyncCorsMiddleware cors;
 
 const char* status(uint8_t state) {
   return (state) ? "{\"state\":true}" : "{\"state\":false}";
+}
+
+const char* mimeTypeForPath(const String& path) {
+  const int dot = path.lastIndexOf('.');
+  if (dot < 0) return "application/octet-stream";
+
+  String ext = path.substring(dot + 1);
+  ext.toLowerCase();
+  if (ext == "png") return "image/png";
+  if (ext == "jpg" || ext == "jpeg") return "image/jpeg";
+  if (ext == "webp") return "image/webp";
+  if (ext == "gif") return "image/gif";
+  if (ext == "bmp") return "image/bmp";
+  if (ext == "pdf") return "application/pdf";
+  if (ext == "txt" || ext == "log" || ext == "json" || ext == "js" || ext == "css" ||
+      ext == "md" || ext == "csv" || ext == "xml" || ext == "yml" || ext == "yaml" ||
+      ext == "ini" || ext == "conf" || ext == "html") {
+    return "text/plain";
+  }
+  return "application/octet-stream";
 }
 
 uint8_t wsClientCount() {
@@ -105,6 +134,9 @@ static void handleWsMessage(const uint8_t* data, size_t len, uint32_t clientId) 
   onWsEventModbus(&info, (uint8_t*)data, len, clientId, task);
   onWsEventModbusProfile(&info, (uint8_t*)data, len, clientId, task);
   onWsEventModbusRaw(&info, (uint8_t*)data, len, clientId, task);
+#if VUESP_I2C
+  onWsEventI2c(&info, (uint8_t*)data, len, clientId, task);
+#endif
 #if VUESP_SERIAL
   onWsEventSerial(&info, (uint8_t*)data, len, clientId, task);
 #endif
@@ -188,6 +220,9 @@ void onWsEvent(AsyncWebSocket* server, AsyncWebSocketClient* client, AwsEventTyp
       if (task > KEY_END) return;
       onWsEventTasks(arg, data, len, clientID, task);
       onWsEventDevice(arg, data, len, clientID, task);
+#if VUESP_I2C
+      onWsEventI2c(arg, data, len, clientID, task);
+#endif
 #if VUESP_SERIAL
       onWsEventSerial(arg, data, len, clientID, task);
 #endif
@@ -213,6 +248,9 @@ void onUpdate(AsyncWebServerRequest* request, String filename, size_t index, uin
   if (!index) {
     progress.size = 0;
     progress.length = request->contentLength();
+#if defined(ESP8266)
+    Update.runAsync(true);
+#endif
     int cmd = (filename == "littlefs.bin") ? 100 : U_FLASH;
     size_t maxSketchSpace = (ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000;
     if (!Update.begin((cmd == 100) ? infoFS.totalBytes : maxSketchSpace, cmd)) {
@@ -354,6 +392,12 @@ void setupServer() {
 
 #if VUESP_SCRIPT
   setupBytecodeHttp(server);
+#endif
+#if VUESP_DISCOVERY
+  setupPeerRpcHttp(server);
+#endif
+#if VUESP_USB
+  setupUsbHttp(server);
 #endif
 
   // Unknown /api/* paths are a client error, not SPA navigation: this handler sits

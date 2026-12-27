@@ -1,0 +1,133 @@
+# Declarative board pin map for ESP8266.
+# Source of truth for web pin filtering and firmware validation.
+# Format: config/boards/README.md. After editing run: cd vue && npm run board-pins
+version: 1
+id: esp8266
+name: ESP8266
+boards:
+  - esp8266
+note: >-
+  ESP8266 (ESP-12E/WROOM-02 class modules). GPIO0/2/15 are boot strapping pins;
+  GPIO6-11 are SPI flash; GPIO16 is RTC/deep-sleep; A0 is exposed as Arduino
+  pin 17 for ADC only. UART0 is the system console, UART1 is TX-only, there is
+  no UART2.
+
+i2c:
+  supported: true
+  sda: 4
+  scl: 5
+  frequencies: [100000, 400000]
+  note: >-
+    Software (bit-banged) I2C; default SDA GPIO4 / SCL GPIO5. No dedicated
+    hardware I2C peripheral.
+
+uart:
+  - id: 0
+    name: UART0
+    system: true
+    tx: true
+    rx: true
+    txOnly: false
+    note: >-
+      System boot/console UART; default TX GPIO1 / RX GPIO3. Pins can be swapped
+      to TX GPIO15 / RX GPIO13.
+  - id: 1
+    name: UART1
+    system: false
+    tx: true
+    rx: false
+    txOnly: true
+    note: >-
+      TX-only on GPIO2. UART1 RX is not usable on ESP-12 flash modules.
+  # ESP8266 has no UART2.
+
+occupied:
+  - { gpio: 1, reason: system-uart }
+  - { gpio: 3, reason: system-uart }
+  - { gpio: 6, reason: flash }
+  - { gpio: 7, reason: flash }
+  - { gpio: 8, reason: flash }
+  - { gpio: 9, reason: flash }
+  - { gpio: 10, reason: flash }
+  - { gpio: 11, reason: flash }
+  - { gpio: 16, reason: rtc }
+
+pins:
+  - gpio: 0
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, i2c_sda, i2c_scl]
+    note: >-
+      Strapping: LOW at reset enters UART/flash boot mode. Software I2C only.
+  - gpio: 1
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_tx]
+    reserved: true
+    reason: system-uart
+    note: 'UART0 TX (boot console); part of the system UART.'
+  - gpio: 2
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_tx, i2c_sda, i2c_scl]
+    note: >-
+      Strapping: must be HIGH at reset. UART1 TX-only; software I2C only.
+  - gpio: 3
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx]
+    reserved: true
+    reason: system-uart
+    note: 'UART0 RX (boot console); part of the system UART.'
+  - gpio: 4
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, i2c_sda, i2c_scl]
+    note: 'Default I2C SDA (software I2C).'
+  - gpio: 5
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, i2c_sda, i2c_scl]
+    note: 'Default I2C SCL (software I2C).'
+  - gpio: 6
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash pin (GPIO6-11); not usable.'
+  - gpio: 7
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash pin (GPIO6-11); not usable.'
+  - gpio: 8
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash pin (GPIO6-11); not usable.'
+  - gpio: 9
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash pin (GPIO6-11); not usable.'
+  - gpio: 10
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash pin (GPIO6-11); not usable.'
+  - gpio: 11
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash pin (GPIO6-11); not usable.'
+  - gpio: 12
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, i2c_sda, i2c_scl]
+    note: 'General-purpose pin; software I2C only.'
+  - gpio: 13
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, i2c_sda, i2c_scl]
+    note: 'UART0 RX when UART0 pins are swapped (GPIO13/GPIO15); software I2C only.'
+  - gpio: 14
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, i2c_sda, i2c_scl]
+    note: 'General-purpose pin; software I2C only.'
+  - gpio: 15
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_tx, i2c_sda, i2c_scl]
+    note: >-
+      Strapping: must be LOW at reset. UART0 TX when UART0 pins are swapped
+      (GPIO13/GPIO15); software I2C only.
+  - gpio: 16
+    capabilities: [input, output, bidirectional, pwm]
+    reserved: true
+    reason: rtc
+    note: >-
+      RTC wake/deep-sleep pin; no edge interrupts and no internal pull-up;
+      reserved for RTC use.
+  - gpio: 17
+    capabilities: [adc]
+    note: 'A0 ADC input (Arduino pin 17); not a digital GPIO.'

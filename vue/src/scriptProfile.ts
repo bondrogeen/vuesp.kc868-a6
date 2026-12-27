@@ -23,7 +23,14 @@ export const DEFAULT_MANIFEST: CapabilityManifest = {
   maxStringLen: SCRIPT_LIMITS.maxStringLen,
   maxArrayLen: SCRIPT_LIMITS.maxArrayLen,
   functions: SCRIPT_FUNCTIONS.map(({ id, name, min, max, ret }) => ({ id, name, min, max, ret })),
-  events: SCRIPT_EVENTS.map(({ id, name, params, args }) => ({ id, name, params, args })),
+  maxEventParams: SCRIPT_LIMITS.maxEventParams,
+  events: SCRIPT_EVENTS.map(({ id, name, params, args, dynamicArgs }) => ({
+    id,
+    name,
+    params,
+    args,
+    dynamicArgs,
+  })),
   dataVars: SCRIPT_DATA.map((item) => ({
     name: `$${item.struct}.${item.name}`,
     kind: scriptDataKind(item.kind),

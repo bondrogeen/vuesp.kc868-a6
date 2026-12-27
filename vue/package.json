@@ -1,6 +1,6 @@
 {
   "name": "vuesp.kc868-a6",
-  "version": "6.10.0",
+  "version": "7.1.2",
   "author": "bondrogeen",
   "description": "vuesp.kc868-a6-v6 — Vuesp project with a local web interface",
   "repository": {
@@ -29,15 +29,17 @@
   "scripts": {
     "preview": "vite preview",
     "build-web": "vue-tsc -b && vite build && node ./scripts/compress.mjs --dir ../data/www",
-    "prebuild-web": "npm run config && npm run manifest && npm run protocol && npm run data-schema",
+    "prebuild-web": "npm run config && npm run board-pins && npm run manifest && npm run protocol && npm run data-schema",
     "build": "npm run scripts && npm run build-web && npm run firmware",
-    "predev": "npm run config && npm run data-schema",
+    "predev": "npm run config && npm run board-pins && npm run data-schema",
     "dev": "vite",
-    "prefirmware": "npm run config",
+    "prefirmware": "npm run config && npm run board-pins",
     "firmware": "cd ../ && sh scripts/script.sh build",
-    "scripts": "npm run config && npm run manifest && npm run increment && npm run recovery && npm run protocol && npm run data-schema && npm run default-scripts",
+    "scripts": "npm run config && npm run board-pins && npm run manifest && npm run increment && npm run recovery && npm run protocol && npm run data-schema && npm run default-scripts",
     "config": "node ../scripts/generators/config.mjs && node ../scripts/generators/modbus-map.mjs",
     "config:check": "node ../scripts/generators/config.mjs --check && node ../scripts/generators/modbus-map.mjs --check",
+    "board-pins": "node ../scripts/generators/board-pins.mjs",
+    "board-pins:check": "node ../scripts/generators/board-pins.mjs --check",
     "config:preview": "node ../scripts/generators/config.mjs --preview",
     "modbus-map": "node ../scripts/generators/modbus-map.mjs",
     "modbus-map:check": "node ../scripts/generators/modbus-map.mjs --check",
@@ -48,7 +50,7 @@
     "typecheck": "vue-tsc -b",
     "lint": "eslint .",
     "format": "prettier --write src/**/*.{vue,js,ts,json,css}",
-    "check": "npm run config:check && npm run manifest:check && npm run default-scripts:check && npm run data-schema:check && npm run protocol:check && npm run typecheck && npm run lint",
+    "check": "npm run config:check && npm run board-pins:check && npm run manifest:check && npm run default-scripts:check && npm run data-schema:check && npm run protocol:check && npm run typecheck && npm run lint",
     "screen": "node ./scripts/screen/capture.mjs",
     "screen:install": "playwright install chromium",
     "screen:mock": "node ./scripts/screen/mock-device.mjs",
@@ -59,7 +61,7 @@
     "bytecode:check": "node ../scripts/generators/bytecode-vectors.mjs --check",
     "ci": "npm run check && npm run bytecode:check && npm run test:script && npm run tests && npm run build-web",
     "lint:fix": "eslint . --fix",
-    "build:demo": "npm run config && npm run data-schema && npm run protocol && vite build --mode demo && node ./scripts/compress.mjs --dir ../demo-dist --keep",
+    "build:demo": "npm run config && npm run board-pins && npm run data-schema && npm run protocol && vite build --mode demo && node ./scripts/compress.mjs --dir ../demo-dist --keep",
     "sync:demo": "rm -rf ../../vuesp.ru/public/demo-app && cp -r ../demo-dist ../../vuesp.ru/public/demo-app",
     "demo": "npm run build:demo && npm run sync:demo",
     "protocol": "node ./scripts/protocol-and-json.js",
@@ -75,8 +77,8 @@
     "tailwindcss": "4.1.13",
     "vue": "3.5.45",
     "vue-router": "4.5.1",
-    "vuesp-components": "6.6.0",
-    "vuesp-struct": "^2.0.1"
+    "vuesp-components": "7.1.2",
+    "vuesp-struct": "^2.1.0"
   },
   "devDependencies": {
     "@gfx/zopfli": "^1.0.15",

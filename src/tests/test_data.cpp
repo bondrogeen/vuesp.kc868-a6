@@ -169,6 +169,52 @@ static void testInfoSchema() {
          "info field is read-only");
 }
 
+static void testVarsSchema() {
+  static Vars vars = {};
+  vars.key = KEY_VARS;
+  vars.command = CMD_SET;
+
+  dataRegistry.clear();
+  expect(dataRegistry.add("vars", &vars, kVarsFields, kVarsFieldCount), "register vars schema");
+  expect(sizeof(Vars) == 166, "vars size");
+
+  DataValue value;
+  memset(&value, 0, sizeof(value));
+  value.uintVal = 42;
+  expect(dataRegistry.access("$vars.u0", KIND_UINT, value, true), "vars u0 write");
+  expect(vars.u0 == 42, "vars u0 written");
+
+  value.intVal = -7;
+  expect(dataRegistry.access("$vars.i9", KIND_INT, value, true), "vars i9 write");
+  expect(vars.i9 == -7, "vars i9 written");
+
+  value.floatVal = 2.5f;
+  expect(dataRegistry.access("$vars.f4", KIND_FLOAT, value, true), "vars f4 write");
+  expect(vars.f4 > 2.4f && vars.f4 < 2.6f, "vars f4 written");
+
+  value.stringVal.data = (uint8_t*)"hello";
+  value.stringVal.len = 5;
+  expect(dataRegistry.access("$vars.s0", KIND_STRING, value, true), "vars s0 write");
+  expect(strcmp(vars.s0, "hello") == 0, "vars s0 written");
+
+  memset(&value, 0, sizeof(value));
+  expect(dataRegistry.access("$vars.u0", KIND_UINT, value, false), "vars u0 read");
+  expect(value.uintVal == 42, "vars u0 value");
+
+  expect(dataRegistry.access("$vars.i9", KIND_INT, value, false), "vars i9 read");
+  expect(value.intVal == -7, "vars i9 value");
+
+  expect(dataRegistry.access("$vars.f4", KIND_FLOAT, value, false), "vars f4 read");
+  expect(value.floatVal > 2.4f && value.floatVal < 2.6f, "vars f4 value");
+
+  expect(dataRegistry.access("$vars.s0", KIND_STRING, value, false), "vars s0 read");
+  expect(value.stringVal.len == 5 && memcmp(value.stringVal.data, "hello", 5) == 0,
+         "vars s0 value");
+
+  expect(dataRegistry.access("$vars.s1", KIND_STRING, value, false), "vars s1 read");
+  expect(value.stringVal.len == 0, "vars s1 empty");
+}
+
 int main() {
   dataRegistry.clear();
   expect(dataRegistry.add("fake", &device, kFields, 5), "register struct");
@@ -178,6 +224,7 @@ int main() {
   testPolicy();
   testDeviceSchema();
   testInfoSchema();
+  testVarsSchema();
 
   if (g_failures) {
     printf("%d data registry test(s) failed\n", g_failures);

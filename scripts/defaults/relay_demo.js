@@ -5,20 +5,20 @@
 $u0 = 0;
 while ($u0 < 3) {
   output(0, 0);
-  wait(300ms);
+  wait(300);
   output(0, 1);
-  wait(300ms);
+  wait(300);
   $u0 = $u0 + 1;
 }
 
 // Turn relay 2 on, relay 3 off.
 output(1, 0);
-wait(400ms);
+wait(400);
 output(2, 1);
-wait(400ms);
+wait(400);
 
 // All on, then all off.
 output(-1, 0);
-wait(700ms);
+wait(700);
 output(-1, 1);
 log('relay_demo done');

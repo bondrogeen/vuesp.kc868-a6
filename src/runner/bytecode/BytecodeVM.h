@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include <functional>
+
 #include "../runnerTypes.h"
 #include "./BytecodeCapabilities.h"
 #include "./BytecodeFormat.h"
@@ -60,6 +62,10 @@ class BytecodeVM {
   void setStateChangeProvider(StateChangeProvider provider);
   void setCompleteCallback(ScriptCompleteCallback callback);
   void setScriptResolver(ScriptResolver resolver, void* userData = nullptr);
+  using EventObserver = std::function<void(const char* name, uint8_t paramCount,
+                                           const int32_t* params)>;
+  // Observes events emitted by name, independently of local script handlers.
+  void setEventObserver(EventObserver observer);
   void reportError(VmError error, uint8_t scriptId, uint16_t pc) {
     setError(error, scriptId, pc);
   }
@@ -77,6 +83,13 @@ class BytecodeVM {
 
   bool emitEvent(uint8_t eventId, uint8_t paramCount, const int32_t* params);
   bool emitEvent(const char* eventName, uint8_t paramCount, ...);
+  bool emitEventByName(const char* eventName, uint8_t paramCount,
+                       const int32_t* params);
+  // Dispatches an incoming remote event to handlers with eventId == remote,
+  // nameConst == name and peerId == peerId. Params are the event arguments
+  // (no peer prefix) and are copied into the handler context.
+  bool emitRemoteEvent(uint32_t peerId, const char* name, uint8_t paramCount,
+                       const int32_t* params);
   bool hasEventHandler(uint8_t eventId) const;
   bool hasActiveEventHandler(uint8_t eventId) const;
 
@@ -166,6 +179,7 @@ class BytecodeVM {
   ScriptCompleteCallback _completeCallback;
   ScriptResolver _scriptResolver;
   void* _scriptResolverData;
+  EventObserver _eventObserver;
 
   VmError _lastError;
   uint8_t _lastErrorScript;
@@ -175,6 +189,7 @@ class BytecodeVM {
   void logError(const char* message);
 
   int8_t findScriptIndex(uint8_t id) const;
+  bool findRemoteEventId(uint8_t& id) const;
   int8_t findFreeContext() const;
   int8_t allocateStack(uint16_t size);
   void releaseStack(uint16_t base, uint16_t size);

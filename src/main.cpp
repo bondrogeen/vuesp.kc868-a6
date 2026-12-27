@@ -8,6 +8,13 @@
 #endif
 #include "./files/files.h"
 #include "./gpio/gpio.h"
+#include "./gpio/servicePins.h"
+#if VUESP_I2C
+#include "./i2c/i2c_service.h"
+#if VUESP_SCRIPT
+#include "./i2c/i2c_script.h"
+#endif
+#endif
 #include "./init/init.h"
 #if VUESP_SERIAL
 #include "./serial/serial.h"
@@ -26,9 +33,16 @@
 #include "./setup/serialSetup.h"
 #include "./tasks/tasks.h"
 #include "./utils/log.h"
+#if VUESP_USB
+#include "./usb/usb.h"
+#endif
 #include "./webserver/webserver.h"
 
+#if defined(ESP8266)
+uint32_t id = ESP.getChipId();
+#elif defined(ESP32)
 uint32_t id = (uint32_t)(ESP.getEfuseMac() >> 24);
+#endif
 
 uint32_t now;
 uint32_t lastTimeMain;
@@ -47,6 +61,9 @@ void setup() {
 
 void setupFirst() {
   configStore.begin();
+#if VUESP_USB
+  setupFirstUsb();
+#endif
   setupFirstDevice();
   setupFirstGPIO();
 #if VUESP_MODBUS
@@ -65,6 +82,15 @@ void setupDelay() {
   initWiFi();
   initEthernet();
   setupGPIO();
+#if VUESP_I2C
+  setupI2c();
+  uint8_t i2cSda = 0;
+  uint8_t i2cScl = 0;
+  if (servicePinsFindI2c(ports, (uint8_t)ports_len, servicePinsCurrentBoard(), i2cSda,
+                         i2cScl)) {
+    i2cServiceConfigure(i2cSda, i2cScl, (uint32_t)i2cServiceFrequencyKhz() * 1000UL);
+  }
+#endif
   setupDevice();
 #if VUESP_STORAGE_SD
   setupStorage();
@@ -72,10 +98,18 @@ void setupDelay() {
 #if VUESP_MODBUS
   setupModbus();
 #endif
+#if VUESP_I2C
+#if VUESP_SCRIPT
+  setupI2cScript();
+#endif
+#endif
 #if VUESP_SERIAL
   setupSerial();
 #endif
   setupServer();
+#if VUESP_USB
+  setupUsb();
+#endif
 #if VUESP_DISCOVERY
   setupDiscovery();
 #endif
@@ -107,8 +141,14 @@ void loop() {
     loopTask(now);
     loopGPIO(now);
     loopDevice(now);
+#if VUESP_USB
+    loopUsb(now);
+#endif
 #if VUESP_MODBUS
     loopModbus(now);
+#endif
+#if VUESP_I2C
+    loopI2c(now);
 #endif
 #if VUESP_SERIAL
     loopSerial(now);

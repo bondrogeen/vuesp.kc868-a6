@@ -4,7 +4,7 @@
     "name": "vuesp.kc868-a6",
     "board": "esp32",
     "buildProfile": "standard",
-    "firmwareVersion": "6.10.0",
+    "firmwareVersion": "7.1.2",
     "deviceName": "vuesp.kc868-a6",
     "defaultEnv": "esp32"
   },
@@ -12,14 +12,25 @@
     "dashboard": true,
     "discovery": true,
     "ethernet": false,
+    "i2c": true,
     "modbus": true,
     "script": true,
     "serial": true,
-    "storage": true
+    "storage": true,
+    "usb": false
+  },
+  "usb": {
+    "uartBridge": {
+      "tx": 17,
+      "rx": 18,
+      "en": 4,
+      "boot": 5
+    }
   },
   "enabledModules": [
     "dashboard",
     "discovery",
+    "i2c",
     "modbus",
     "script",
     "serial",
@@ -28,18 +39,20 @@
   "firmware": {
     "files": [
       "src/discovery",
+      "src/i2c",
       "src/modbus",
       "src/runner",
       "src/serial",
       "src/storage"
     ],
-    "srcFilter": "+<*> -<tests/*>"
+    "srcFilter": "+<*> -<tests/*> -<usb/*>"
   },
   "web": {
     "pages": {
       "gpio": true,
       "settings": true,
-      "storage": true
+      "storage": true,
+      "usb": true
     },
     "menu": [
       {
@@ -53,11 +66,6 @@
         "path": "/dashboard/"
       },
       {
-        "name": "menu.script",
-        "icon": "script",
-        "path": "/script/"
-      },
-      {
         "name": "menu.settings",
         "icon": "settings",
         "path": "/device/settings/"
@@ -66,6 +74,11 @@
         "name": "menu.fs",
         "icon": "storage",
         "path": "/device/storage/"
+      },
+      {
+        "name": "menu.script",
+        "icon": "script",
+        "path": "/script/"
       },
       {
         "name": "GPIO",
@@ -81,12 +94,18 @@
         "name": "SERIAL",
         "icon": "plug",
         "path": "/device/serial/"
+      },
+      {
+        "name": "menu.i2c",
+        "icon": "socket",
+        "path": "/device/i2c/"
       }
     ],
     "servicePages": [
       "settings",
       "storage",
       "gpio",
+      "i2c",
       "modbus",
       "serial"
     ],
@@ -105,7 +124,8 @@
     ],
     "disabledPages": [],
     "droppedLocaleSections": [
-      "eth"
+      "eth",
+      "usb"
     ]
   },
   "warnings": []

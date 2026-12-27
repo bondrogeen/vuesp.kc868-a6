@@ -1,5 +1,5 @@
 import type { IDashboardItem, IDialog, IMenuItem, INotification, IPackage, ISuggestion } from 'vuesp-components/types';
-import type { IDallas, IDevice, IDiscovery, IEvent, IInfo, IBuffer, IMessage, IModbus, IModbusProfile, IModbusRaw, IPort, IProgress, ISerialPort, ISettings, TKey } from '@/generated/protocol';
+import type { IDallas, IDevice, IDiscovery, IEvent, IInfo, IBuffer, II2c, IMessage, IModbus, IModbusProfile, IModbusRaw, IPort, IProgress, ISerialPort, ISettings, IVars, TKey } from '@/generated/protocol';
 import type { IScriptConstants } from 'vuesp-components/script/core';
 
 export type { TMessage } from '@/generated/protocol';
@@ -60,12 +60,14 @@ export interface IStateMain {
   ports: Record<string, IPort>;
   device: IDevice;
   serialport: ISerialPort;
+  i2c: II2c;
   buffer: IBuffer;
   event: IEvent;
   modbus: IModbus;
   modbusProfile: IModbusProfile;
   modbusRaw: IModbusRaw;
   vars: Record<string, IModbusVarView>;
+  scriptVars: IVars;
   bank: Record<number, number>;
   slots: Record<number, IMessage>;
 }

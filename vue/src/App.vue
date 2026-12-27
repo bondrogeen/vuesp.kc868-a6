@@ -1,6 +1,6 @@
 <template>
   <div class="h-[100dvh] min-h-full flex flex-col">
-    <PageBackdrop />
+    <AppBackdrop variant="device" />
 
     <AppOverlay v-if="!isConnect">
       <div class="text-2xl font-bold mb-4">{{ $t('disconn') }}</div>
@@ -12,15 +12,14 @@
 
     <div class="relative z-10 flex h-screen overflow-hidden">
       <AppAside v-if="!isIframe" :isSidebar="isSidebar" @sidebar="onSidebar">
-        <h3 class="mb-4 text-xs h-5 uppercase flex items-center gap-2 justify-between" :class="isSidebar ? 'lg:hidden' : ''">
-          <span v-if="nameDevice" class="text-gray-main text-nowrap">{{ nameDevice }}</span>
+        <h3
+          class="mb-4 flex h-5 min-h-5 min-w-0 items-center justify-between gap-2 overflow-hidden text-xs uppercase text-gray-main"
+          :class="isSidebar ? 'lg:hidden' : ''"
+        >
+          <span class="min-w-0 flex-1 truncate text-gray-main">{{ nameDevice }}</span>
         </h3>
 
-        <AppNav :menu="getMenu" :isSidebar="isSidebar" :fullPath="fullPath" @sidebar="onSidebar">
-          <template #icon="{ item }">
-            <VIcon :name="item.icon || 'home'" class="size-5" />
-          </template>
-        </AppNav>
+        <AppNav :items="getMenu" :isSidebar="isSidebar" :fullPath="fullPath" @sidebar="onSidebar"></AppNav>
 
         <div class="flex-auto"></div>
 
@@ -58,12 +57,14 @@
           <span v-if="isDone" class="text-green-600">{{ $t('done') }}</span>
         </AppProgress>
 
+        <VToastHost />
+
         <AppNotification :value="isSidebarRight" :notifications="notifications" @close="isSidebarRight = false" @remove="appStore.removeNotification" @read="appStore.readNotification">
-          <template #header="{ isNew }">
+          <template #header>
             <div class="flex items-center justify-between py-4 sticky top-0 z-20 px-2">
               <h5>{{ $t('noti') }}</h5>
 
-              <VButton size="sm" color="gray" :disabled="!isNew" @click="appStore.readAllNotification">{{ $t('mark') }}</VButton>
+              <VButton size="sm" color="gray" :disabled="!notifications.length" @click="appStore.removeAllNotification">{{ $t('removeAll') }}</VButton>
             </div>
           </template>
           <template #empty>
@@ -109,8 +110,7 @@ import { useSocket } from '@/composables/useSocket';
 import { useStore } from '@/composables/useStore';
 import { useLocale } from '@/composables/useLocale';
 
-import { AppHeader, AppNotification, AppOverlay, AppAside, AppNav, AppProgress, BlockInfo, BlockStatus, VIcon } from 'vuesp-components/components';
-import PageBackdrop from '@/components/ui/PageBackdrop.vue';
+import { AppBackdrop, AppHeader, AppNotification, AppOverlay, AppAside, AppNav, AppProgress, BlockInfo, BlockStatus, VToastHost } from 'vuesp-components/components';
 
 const route = useRoute();
 const { $t, setLocale } = useLocale();

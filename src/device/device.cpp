@@ -5,12 +5,16 @@
 #include "../const/features.h"
 #include "../tasks/tasks.h"
 #include "../utils/log.h"
+#if VUESP_I2C
+#include "../i2c/i2c_service.h"
+#endif
 #if VUESP_SCRIPT
 #include "../data/DataSchema.h"
 #include "../diag/diag.h"
 #include "../files/files.h"
 #include "../init/init.h"
 #include "../runner/bytecode/BytecodeService.h"
+#include "../runner/protocol.h"
 #endif
 
 UnixTime stamp(0);
@@ -20,9 +24,28 @@ Buffer myBuffer = {KEY_BUFFER};
 // key, command, input, output, analog, now, list, message, inputButtons
 Device device = {KEY_DEVICE, 0, 0, 0, 100, 1760640900, 2, "text", 0};
 
+#define INPUT_POLL_INTERVAL_MS 10
+
 uint32_t lastTimeDevice = 0;
 uint32_t lastTimeInfo = 0;
 uint32_t lastLoopInput = 0;
+uint32_t lastInputPoll = 0;
+
+#if VUESP_SCRIPT
+#define VARS_SEND_INTERVAL_MS 100
+
+Vars scriptVars = {KEY_VARS, 0};
+static Vars scriptVarsSent = {KEY_VARS, 0};
+static uint32_t lastVarsSend = 0;
+
+static void onSendVars(uint32_t now) {
+  scriptVars.key = KEY_VARS;
+  scriptVars.command = 0;
+  scriptVarsSent = scriptVars;
+  lastVarsSend = now;
+  wsSendAll((uint8_t*)&scriptVars, sizeof(scriptVars));
+}
+#endif
 
 InputState inputStates[PORTS_LEN];
 
@@ -34,6 +57,17 @@ static constexpr uint8_t kRelayMask = 0x3F;
 void onWsEventDevice(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task) {
   (void)clientId;
   AwsFrameInfo* info = (AwsFrameInfo*)arg;
+#if VUESP_SCRIPT
+  if (task == KEY_VARS && data && len > 0) {
+    // Only a full frame with CMD.SET writes; a key-only or CMD.GET frame is a
+    // read request and must never zero the shared variables.
+    if (info->len == sizeof(Vars) && len >= sizeof(Vars) && data[1] == CMD_SET) {
+      memcpy(&scriptVars, data, sizeof(Vars));
+      scriptVars.key = KEY_VARS;
+      scriptVars.command = 0;
+    }
+  }
+#endif
   if (task != KEY_DEVICE || info->len != sizeof(device) || len < sizeof(device)) return;
 
   Device incoming;
@@ -238,11 +272,21 @@ void setupDevice() {
 #if VUESP_SCRIPT
   bytecodeService.addData("device", &device, kDeviceFields, kDeviceFieldCount);
   bytecodeService.addData("info", &infoFS, kInfoFields, kInfoFieldCount);
+  bytecodeService.addData("vars", &scriptVars, kVarsFields, kVarsFieldCount);
   bytecodeService.vm().registerFunction(kFunctionInput, inputHandler);
   bytecodeService.vm().registerFunction(kFunctionOutput, outputHandler);
 #endif
 
+#if VUESP_I2C
+  // The I2C module configures Wire from the assigned SDA/SCL service pins.
+  // Fall back to the board pins only when the bus is not configured.
+  if (!i2cServiceReady()) {
+    Wire.begin(GPIO_SDA, GPIO_SCL);
+    Wire.setClock(400000);
+  }
+#else
   Wire.begin(GPIO_SDA, GPIO_SCL);
+#endif
   setOutput();
   getDate();
   getOutput();
@@ -268,6 +312,14 @@ void setupFirstDevice() {
 }
 
 void loopDevice(uint32_t now) {
+  if (now - lastInputPoll >= INPUT_POLL_INTERVAL_MS) {
+    lastInputPoll = now;
+    const uint8_t previousInput = device.input;
+    getInput();
+    findPort();
+    if (device.input != previousInput) onSendDevice();
+  }
+
   if (now - lastLoopInput > REPEAT_INTERVAL) {
     lastLoopInput = now;
     loopInput(now);
@@ -292,6 +344,19 @@ void loopDevice(uint32_t now) {
     wsSendAll((uint8_t*)&myBuffer, sizeof(myBuffer));
     tasks[KEY_BUFFER] = 0;
   }
+
+#if VUESP_SCRIPT
+  // GET and SET requests are answered immediately; script writes are pushed
+  // when the shared struct changes (throttled so a busy script cannot flood WS).
+  if (tasks[KEY_VARS]) {
+    tasks[KEY_VARS] = 0;
+    if (wsClientCount() > 0) onSendVars(now);
+  } else if (wsClientCount() > 0 &&
+             memcmp(&scriptVars, &scriptVarsSent, sizeof(Vars)) != 0 &&
+             now - lastVarsSend >= VARS_SEND_INTERVAL_MS) {
+    onSendVars(now);
+  }
+#endif
 
   if (tasks[KEY_DEVICE]) {
     if (device.command == CMD_INPUTS) {

@@ -20,7 +20,7 @@ firmware:
       - runner/*
   protocol:
     file: src/runner/protocol.h
-    structs: [ScriptCmd, ScriptStatus]
+    structs: [ScriptCmd, ScriptStatus, Vars]
 
 web:
   pages:

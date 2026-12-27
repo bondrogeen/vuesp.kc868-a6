@@ -356,8 +356,8 @@ bool masterSetWritable(uint16_t start, uint16_t count, bool enabled) {
 }
 
 void loopMaster(uint32_t now) {
-  while (Serial1.available() > 0) {
-    const int value = Serial1.read();
+  while (modbusUartAvailable() > 0) {
+    const int value = modbusUartRead();
     if (value < 0) break;
     if (rxLen < sizeof(rx)) rx[rxLen++] = (uint8_t)value;
     lastByte = now;

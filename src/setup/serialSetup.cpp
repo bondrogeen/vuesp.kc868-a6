@@ -1,12 +1,16 @@
 #include "./serialSetup.h"
 
+#if defined(ESP8266)
+#include <ESP8266WiFi.h>
+#elif defined(ESP32)
 #include <WiFi.h>
+#endif
 
 #include <string.h>
 
 #include "../eeprom/eeprom.h"
 #include "../init/init.h"
-#if VUESP_ETHERNET
+#if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV) && !defined(ARDUINO_ESP32S3_DEV)
 #include <ETH.h>
 #endif
 #include "../utils/text.h"
@@ -87,13 +91,13 @@ void handleVuespCommand(char* command, Print& out) {
   } else if (strncmp(command, "VUESP:SET\t", 10) == 0) {
     setWifi(command, out);
   } else if (strcmp(command, "VUESP:ETH") == 0) {
-#if VUESP_ETHERNET
+#if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV) && !defined(ARDUINO_ESP32S3_DEV)
     out.printf("@VUESP:ETH:%d,%u,%s\n", ETH.linkUp() ? 1 : 0, (unsigned)ETH.linkSpeed(), ETH.localIP().toString().c_str());
 #else
     out.println(F("@VUESP:ETH:0,0,0.0.0.0"));
 #endif
   } else if (strncmp(command, "VUESP:ETHSET\t", 13) == 0) {
-#if VUESP_ETHERNET
+#if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV) && !defined(ARDUINO_ESP32S3_DEV)
     char* first = strchr(command, '\t');
     char* second = first ? strchr(first + 1, '\t') : nullptr;
     char* third = second ? strchr(second + 1, '\t') : nullptr;
@@ -125,7 +129,7 @@ void handleVuespCommand(char* command, Print& out) {
     out.println(F("@VUESP:ETH:ERROR"));
 #endif
   } else if (strcmp(command, "VUESP:ETHDHCP") == 0) {
-#if VUESP_ETHERNET
+#if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV) && !defined(ARDUINO_ESP32S3_DEV)
     settings.ethEnabled = 1;
     settings.ethDhcp = 1;
     saveSettings(settings);

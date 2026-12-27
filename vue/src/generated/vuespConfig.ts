@@ -7,17 +7,19 @@ export const VUESP_CONFIG = {
     "name": "vuesp.kc868-a6",
     "board": "esp32",
     "buildProfile": "standard",
-    "firmwareVersion": "6.10.0",
+    "firmwareVersion": "7.1.2",
     "deviceName": "vuesp.kc868-a6"
   },
   "features": {
     "dashboard": true,
     "discovery": true,
     "ethernet": false,
+    "i2c": true,
     "modbus": true,
     "script": true,
     "serial": true,
-    "storage": true
+    "storage": true,
+    "usb": false
   },
   "network": {
     "wifi": {
@@ -103,6 +105,14 @@ export const VUESP_CONFIG = {
       "frequency": 4000
     }
   },
+  "usb": {
+    "uartBridge": {
+      "tx": 17,
+      "rx": 18,
+      "en": 4,
+      "boot": 5
+    }
+  },
   "script": {
     "maxCodeBytes": 512,
     "cacheSlots": 6,
@@ -142,6 +152,7 @@ export const VUESP_CONFIG = {
           "value"
         ],
         "params": 2,
+        "dynamicArgs": false,
         "description": "button edge",
         "requires": null
       },
@@ -154,6 +165,7 @@ export const VUESP_CONFIG = {
           "count"
         ],
         "params": 3,
+        "dynamicArgs": false,
         "description": "button click",
         "requires": null
       },
@@ -165,6 +177,7 @@ export const VUESP_CONFIG = {
           "value"
         ],
         "params": 2,
+        "dynamicArgs": false,
         "description": "button long press",
         "requires": null
       },
@@ -176,6 +189,7 @@ export const VUESP_CONFIG = {
           "value"
         ],
         "params": 2,
+        "dynamicArgs": false,
         "description": "button hold repeat",
         "requires": null
       },
@@ -187,6 +201,7 @@ export const VUESP_CONFIG = {
           "value"
         ],
         "params": 2,
+        "dynamicArgs": false,
         "description": "input state",
         "requires": null
       },
@@ -198,6 +213,7 @@ export const VUESP_CONFIG = {
           "minutes"
         ],
         "params": 2,
+        "dynamicArgs": false,
         "description": "uptime clock",
         "requires": null
       },
@@ -210,6 +226,7 @@ export const VUESP_CONFIG = {
           "count"
         ],
         "params": 3,
+        "dynamicArgs": false,
         "description": "input click",
         "requires": null
       },
@@ -221,6 +238,7 @@ export const VUESP_CONFIG = {
           "value"
         ],
         "params": 2,
+        "dynamicArgs": false,
         "description": "input long press",
         "requires": null
       },
@@ -232,6 +250,7 @@ export const VUESP_CONFIG = {
           "value"
         ],
         "params": 2,
+        "dynamicArgs": false,
         "description": "input hold repeat",
         "requires": null
       },
@@ -244,7 +263,17 @@ export const VUESP_CONFIG = {
           "size"
         ],
         "params": 3,
+        "dynamicArgs": false,
         "description": "UDP packet",
+        "requires": null
+      },
+      {
+        "id": 30,
+        "name": "remote",
+        "args": [],
+        "params": 0,
+        "dynamicArgs": true,
+        "description": "remote event from peer",
         "requires": null
       },
       {
@@ -256,6 +285,7 @@ export const VUESP_CONFIG = {
           "fc"
         ],
         "params": 3,
+        "dynamicArgs": false,
         "description": "bank read / master poll update",
         "requires": null
       },
@@ -268,6 +298,7 @@ export const VUESP_CONFIG = {
           "fc"
         ],
         "params": 3,
+        "dynamicArgs": false,
         "description": "bank write / master write ack",
         "requires": null
       },
@@ -279,6 +310,7 @@ export const VUESP_CONFIG = {
           "error"
         ],
         "params": 2,
+        "dynamicArgs": false,
         "description": "master poll or write failure",
         "requires": null
       }
@@ -321,6 +353,24 @@ export const VUESP_CONFIG = {
         "requires": null
       },
       {
+        "id": 3,
+        "name": "subscribe",
+        "minArgs": 2,
+        "maxArgs": 3,
+        "ret": "int",
+        "description": "subscribe to peer event",
+        "requires": null
+      },
+      {
+        "id": 4,
+        "name": "unsubscribe",
+        "minArgs": 1,
+        "maxArgs": 2,
+        "ret": "int",
+        "description": "unsubscribe from peer event",
+        "requires": null
+      },
+      {
         "id": 8,
         "name": "udpData",
         "minArgs": 1,
@@ -345,6 +395,33 @@ export const VUESP_CONFIG = {
         "maxArgs": 0,
         "ret": "uint",
         "description": "Dallas sensor count",
+        "requires": null
+      },
+      {
+        "id": 23,
+        "name": "i2cScan",
+        "minArgs": 0,
+        "maxArgs": 0,
+        "ret": "array",
+        "description": "scan I2C bus addresses",
+        "requires": null
+      },
+      {
+        "id": 24,
+        "name": "i2cRead",
+        "minArgs": 2,
+        "maxArgs": 3,
+        "ret": "array",
+        "description": "read I2C bytes or register",
+        "requires": null
+      },
+      {
+        "id": 25,
+        "name": "i2cWrite",
+        "minArgs": 2,
+        "maxArgs": 3,
+        "ret": "int",
+        "description": "write I2C bytes or register",
         "requires": null
       },
       {
@@ -389,7 +466,8 @@ export const VUESP_CONFIG = {
     "pages": {
       "gpio": true,
       "settings": true,
-      "storage": true
+      "storage": true,
+      "usb": true
     },
     "dashboard": {
       "cards": [
@@ -418,11 +496,6 @@ export const VUESP_CONFIG = {
         "path": "/dashboard/"
       },
       {
-        "name": "menu.script",
-        "icon": "script",
-        "path": "/script/"
-      },
-      {
         "name": "menu.settings",
         "icon": "settings",
         "path": "/device/settings/"
@@ -431,6 +504,11 @@ export const VUESP_CONFIG = {
         "name": "menu.fs",
         "icon": "storage",
         "path": "/device/storage/"
+      },
+      {
+        "name": "menu.script",
+        "icon": "script",
+        "path": "/script/"
       },
       {
         "name": "GPIO",
@@ -446,6 +524,11 @@ export const VUESP_CONFIG = {
         "name": "SERIAL",
         "icon": "plug",
         "path": "/device/serial/"
+      },
+      {
+        "name": "menu.i2c",
+        "icon": "socket",
+        "path": "/device/i2c/"
       }
     ]
   }

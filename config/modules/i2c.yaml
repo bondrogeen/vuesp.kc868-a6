@@ -1,0 +1,58 @@
+id: i2c
+version: 1
+
+label:
+  ru: I2C
+  en: I2C
+description:
+  ru: "Шина I2C: настройка, сканирование и обмен с устройствами."
+  en: "I2C bus: setup, scan and device transfers."
+
+category: integration
+default: false
+removable: true
+
+requires:
+  board:
+    - esp8266
+    - esp32
+    - pico32
+    - esp32-c3-devkitm-1
+    - esp32-s3
+
+firmware:
+  files:
+    - src/i2c
+  srcFilter:
+    exclude:
+      - i2c/*
+  protocol:
+    file: src/i2c/protocol.h
+    structs: [I2c]
+
+web:
+  servicePages:
+    - i2c
+  locales:
+    - i2c
+
+script:
+  functions:
+    - id: 23
+      name: i2cScan
+      minArgs: 0
+      maxArgs: 0
+      ret: array
+      description: scan I2C bus addresses
+    - id: 24
+      name: i2cRead
+      minArgs: 2
+      maxArgs: 3
+      ret: array
+      description: read I2C bytes or register
+    - id: 25
+      name: i2cWrite
+      minArgs: 2
+      maxArgs: 3
+      ret: int
+      description: write I2C bytes or register

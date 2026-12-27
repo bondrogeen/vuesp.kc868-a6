@@ -28,6 +28,8 @@ enum key : uint8_t {
   KEY_SCRIPTSTATUS = 19,
   KEY_SERIALPORT = 20,
   KEY_MODBUSBANK = 21,
+  KEY_I2C = 22,
+  KEY_VARS = 23,
   KEY_END
 };
 
@@ -40,7 +42,8 @@ enum cmd : uint8_t {
   CMD_RESTORE = 5,
   CMD_READ = 6,
   CMD_WRITE = 7,
-  CMD_INPUTS = 8,
+  CMD_SCAN = 8,
+  CMD_INPUTS = 9,
   CMD_SAVE = 254,
   CMD_END
 };
@@ -75,7 +78,6 @@ enum scriptState : uint8_t {
   SCRIPT_STATE_BOOT = 0x08
 };
 
-// Firmware-only flag: the web triggers a run with the HTTP query run=1.
 #define SCRIPT_FLAG_RUN 0x01
 
 enum portMode : uint16_t {
@@ -122,8 +124,6 @@ struct Settings {
   char authLogin[12];
   char authPass[12];
 
-  // Ethernet settings stay in the struct even when features.ethernet is off:
-  // the binary layout must match between firmware and web builds.
   uint8_t ethEnabled;
   uint8_t ethDhcp;
   uint8_t ethIp[4];
@@ -214,9 +214,12 @@ struct Port {
   uint8_t command;
   uint8_t isPressed;
   uint8_t count;
-  uint8_t empty;
+  uint8_t debounce; // 1 = debounce enabled, 0 = disabled
   uint16_t valueOld;
   uint32_t pressStart;
+  uint8_t role;
+  uint8_t channel;
+  uint8_t owner;
 };
 
 struct Message {
@@ -260,9 +263,6 @@ struct Device {
   uint32_t inputButtons;
 };
 
-// Module-owned protocol structs. Generated from vuesp.config.yaml; enabled
-// modules are included in a deterministic order (see config/modules/*.yaml).
-// Included inside the packed region so module structs keep 1-byte alignment.
 #include "generated/protocol.modules.h"
 
 #pragma pack(pop)

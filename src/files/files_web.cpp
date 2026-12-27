@@ -17,10 +17,14 @@ void onFsRequest(AsyncWebServerRequest* request) {
   if (request->hasParam("file")) {
     const AsyncWebParameter* p = request->getParam("file");
     if (method == HTTP_GET) {
-      File file = LittleFS.open(p->value(), "r");
+      const String target = p->value();
+      File file = LittleFS.open(target, "r");
       if (file && !file.isDirectory()) {
         file.close();
-        return request->send(LittleFS, p->value(), String(), true);
+        const AsyncWebParameter* inlineParam = request->getParam("inline");
+        const bool inlineView = inlineParam && inlineParam->value() == "1";
+        if (inlineView) return request->send(LittleFS, target, mimeTypeForPath(target), false);
+        return request->send(LittleFS, target, String(), true);
       }
       if (file) file.close();
     }

@@ -1,7 +1,7 @@
 import type { ISuggestion } from 'vuesp-components/types';
 
-import { getEventArgNames } from './types.ts';
-import type { CapabilityManifest, CompileError } from './types.ts';
+import { getEventArgNames, getRemoteEvent } from './types.ts';
+import type { CapabilityManifest, CompileError, TRemoteEvents } from './types.ts';
 
 export type CompletionKind =
   | 'keyword'
@@ -154,7 +154,7 @@ export function computeErrorRanges(
   return merged;
 }
 
-const KEYWORDS = ['if', 'else', 'while', 'break', 'continue', 'return', 'on', 'true', 'false'];
+const KEYWORDS = ['if', 'else', 'while', 'break', 'continue', 'return', 'on', 'subscribe', 'true', 'false'];
 
 const BUILTINS: ReadonlyArray<{
   name: string;
@@ -166,7 +166,7 @@ const BUILTINS: ReadonlyArray<{
   params?: readonly string[];
 }> = [
   { name: 'log', insert: 'log()', caret: 4, detail: 'log(value, ...)', signature: 'log(value, ...)', description: 'Write values to the log.', params: ['value', '...'] },
-  { name: 'wait', insert: 'wait()', caret: 5, detail: 'wait(10ms | 1s)', signature: 'wait(10ms | 1s)', description: 'Pause this script; other scripts keep running.', params: ['time'] },
+  { name: 'wait', insert: 'wait()', caret: 5, detail: 'wait(1000) | wait(2, \'s\')', signature: 'wait(1000) | wait(2, \'s\')', description: 'Pause this script in milliseconds; the optional unit is ms, s, m or h.', params: ['time', 'unit'] },
   { name: 'call', insert: "call('')", caret: 6, detail: "call('script', ...)", signature: "call('script', ...)", description: 'Run another saved script.', params: ['name', '...'] },
   { name: 'set', insert: 'set()', caret: 4, detail: 'set(array, index, value)', signature: 'set(array, index, value)', description: 'Write a byte to an array.', params: ['array', 'index', 'value'] },
   { name: 'get', insert: 'get()', caret: 4, detail: 'get(array, index)', signature: 'get(array, index)', description: 'Read a byte from an array.', params: ['array', 'index'] },
@@ -247,7 +247,9 @@ export function highlightBytecode(
   errorRanges: readonly ErrorRange[] = [],
   suggestions: readonly ISuggestion[] = [],
 ): string {
-  const functions = new Set(manifest.functions.map((fn) => fn.name));
+  const functions = new Set(
+    manifest.functions.filter((fn) => fn.name !== 'subscribe').map((fn) => fn.name),
+  );
   const events = new Set(manifest.events.map((event) => event.name));
   for (const suggestion of suggestions) {
     if (suggestion.type === 'func') functions.add(suggestion.label);
@@ -256,9 +258,10 @@ export function highlightBytecode(
   const dataVars = new Set((manifest.dataVars ?? []).map((item) => item.name));
   const constants = new Set((manifest.constants ?? []).map((item) => item.name));
   const locals = new Set<string>();
-  const handlerRe = /on\s*\(\s*(['"])[^'"]*\1\s*,\s*\(([^)]*)\)\s*=>/g;
+  const handlerRe =
+    /(?:on\s*\(\s*(['"])[^'"]*\1|subscribe\s*\(\s*\d+\s*,\s*(['"])[^'"]*\2)\s*,\s*\(([^)]*)\)\s*=>/g;
   for (const match of source.matchAll(handlerRe)) {
-    for (const name of match[2].split(',')) {
+    for (const name of match[3].split(',')) {
       const trimmed = name.trim();
       if (trimmed) locals.add(trimmed);
     }
@@ -316,22 +319,18 @@ function slotItems(manifest: CapabilityManifest): CompletionItem[] {
   add('s', manifest.vars.s, 'string');
   add('a', manifest.vars.a, 'array');
   add('p', manifest.vars.p, 'port');
-  add('e', manifest.vars.e, 'event');
   add('c', manifest.vars.c, 'call');
   return items;
 }
 
 function eventSnippet(name: string, params: readonly string[] = []): { insert: string; caret: number } {
-  if (params.length === 0) {
-    const insert = `on('${name}') {\n  \n}\n`;
-    return { insert, caret: insert.indexOf('\n') + 3 };
-  }
   const insert = `on('${name}', (${params.join(', ')}) => {\n  \n});\n`;
   return { insert, caret: insert.indexOf('\n') + 3 };
 }
 
 function handlerParamsAt(source: string, caret: number): readonly string[] {
-  const re = /on\s*\(\s*(['"])[^'"]*\1\s*,\s*\(([^)]*)\)\s*=>\s*\{/g;
+  const re =
+    /(?:on\s*\(\s*(['"])[^'"]*\1|subscribe\s*\(\s*\d+\s*,\s*(['"])[^'"]*\2)\s*,\s*\(([^)]*)\)\s*=>\s*\{/g;
   let last: RegExpExecArray | null = null;
   for (let match = re.exec(source); match; match = re.exec(source)) {
     if (match.index >= caret) break;
@@ -347,7 +346,7 @@ function handlerParamsAt(source: string, caret: number): readonly string[] {
       if (depth === 0) return [];
     }
   }
-  return last[2]
+  return last[3]
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
@@ -364,6 +363,10 @@ function keywordSnippet(label: string): { insert: string; caret?: number } {
     case 'on': {
       const snippet = eventSnippet('event');
       return { insert: snippet.insert, caret: 4 };
+    }
+    case 'subscribe': {
+      const insert = "subscribe(1, 'event', () => {\n  \n});\n";
+      return { insert, caret: insert.indexOf("'event'") + 1 };
     }
     default:
       return { insert: label };
@@ -545,6 +548,41 @@ function callContextAt(source: string): ICallContext | null {
   return stack.length > 0 ? stack[stack.length - 1] : null;
 }
 
+function padEventArgNames(names: readonly string[], count: number): string[] {
+  const result = names.slice(0, count);
+  while (result.length < count) {
+    const next = result.length;
+    let candidate = `param${next}`;
+    let suffix = 1;
+    while (result.includes(candidate)) candidate = `param${next}_${suffix++}`;
+    result.push(candidate);
+  }
+  return result;
+}
+
+function subscribeEventArgNames(
+  name: string,
+  manifest: CapabilityManifest,
+  cache: TRemoteEvents,
+): string[] {
+  const remoteEvent = getRemoteEvent(manifest);
+  const local = manifest.events.find(
+    (event) =>
+      event.name === name &&
+      event.dynamicArgs !== true &&
+      (remoteEvent === undefined || event.id !== remoteEvent.id),
+  );
+  if (local) {
+    const configured = getEventArgNames(name);
+    const base = configured.length > 0 ? [...configured] : [...(local.args ?? [])];
+    return padEventArgNames(base, local.params);
+  }
+  if (Object.prototype.hasOwnProperty.call(cache, name)) {
+    return [...(cache[name] ?? [])];
+  }
+  return [];
+}
+
 export function getCompletions(
   source: string,
   caret: number,
@@ -553,8 +591,10 @@ export function getCompletions(
   force = false,
   suggestions: readonly ISuggestion[] = [],
   argumentCompletions: readonly IArgumentCompletion[] = [],
+  remoteEvents: TRemoteEvents = {},
 ): CompletionResult | null {
   const before = source.slice(0, caret);
+  const remoteEvent = getRemoteEvent(manifest);
 
   const callMatch = before.match(/call\(\s*(['"])([a-zA-Z0-9_-]*)$/);
   if (callMatch) {
@@ -581,6 +621,7 @@ export function getCompletions(
     if (!force && prefix.length === 0 && range.text.length > 0) return null;
     const start = range.start;
     const items = manifest.events
+      .filter((event) => remoteEvent === undefined || event.id !== remoteEvent.id)
       .filter((event) => event.name.toLowerCase().startsWith(prefix.toLowerCase()))
       .map<CompletionItem>((event) => {
         const params = getEventArgNames(event.name);
@@ -595,6 +636,7 @@ export function getCompletions(
       });
     for (const suggestion of suggestions) {
       if (suggestion.type !== 'event') continue;
+      if (remoteEvent !== undefined && suggestion.label === remoteEvent.name) continue;
       const detail = suggestion.detail || suggestion.description || 'event';
       const index = items.findIndex((item) => item.label === suggestion.label);
       if (index >= 0) {
@@ -613,6 +655,60 @@ export function getCompletions(
     }
     const sorted = sortAndLimit(items, prefix);
     return sorted.length > 0 ? { items: sorted, start, end: range.end } : null;
+  }
+
+  const subscribeEventMatch = before.match(
+    /subscribe\s*\(\s*[^,]*,\s*(['"])([a-zA-Z0-9_-]*)$/,
+  );
+  if (subscribeEventMatch) {
+    const range = stringNameRangeAt(source, caret);
+    const prefix = source.slice(range.start, caret);
+    if (!force && prefix.length === 0 && range.text.length > 0) return null;
+    const provider = argumentCompletions.find(
+      (entry) => entry.functionName === 'subscribe' && entry.argIndex === 1,
+    );
+    const cache: TRemoteEvents = { ...remoteEvents };
+    const useProvider = provider !== undefined && provider.items.length > 0;
+    const rawItems = useProvider
+      ? provider.items.map((item) => ({
+          label: item.label,
+          insert: item.insert,
+          detail: item.detail,
+          match: item.match ?? '',
+        }))
+      : Object.entries(cache).map(([name, args]) => ({
+          label: name,
+          insert: name,
+          detail: args.length ? args.join(', ') : 'no arguments',
+          match: `${name} ${args.join(' ')}`,
+        }));
+    const lower = prefix.toLowerCase();
+    const normalize = (entry: string): string =>
+      entry.replace(/^['"]|['"]$/g, '').toLowerCase();
+    const items = rawItems
+      .filter((item) => {
+        if (!prefix) return true;
+        return [item.label, item.insert, item.match].some((entry) => {
+          const normalized = normalize(entry);
+          return normalized.startsWith(lower) || normalized.includes(lower);
+        });
+      })
+      .map<CompletionItem>((item) => {
+        const params = subscribeEventArgNames(item.label, manifest, cache);
+        const detail = params.length ? params.join(', ') : item.detail;
+        return {
+          label: item.label,
+          detail,
+          signature: `subscribe(peerId, '${item.label}', (${params.join(', ')}) => ...)`,
+          params,
+          kind: 'event',
+          insert: item.insert.replace(/^['"]|['"]$/g, ''),
+        };
+      });
+    const sorted = sortAndLimit(items, prefix);
+    return sorted.length > 0
+      ? { items: sorted, start: range.start, end: range.end }
+      : null;
   }
 
   const call = callContextAt(before);
@@ -661,8 +757,10 @@ export function getCompletions(
       const items = provider.items
         .filter((value) => {
           if (!typed) return true;
-          return [value.label, value.insert, value.match ?? '']
-            .some((entry) => normalize(entry).startsWith(lower));
+          return (
+            [value.label, value.insert].some((entry) => normalize(entry).startsWith(lower)) ||
+            normalize(value.match ?? '').includes(lower)
+          );
         })
         .map<CompletionItem>((value) => ({
           label: value.label,
@@ -706,10 +804,12 @@ export function getCompletions(
     }
     for (const keyword of KEYWORDS) {
       const snippet = keywordSnippet(keyword);
+      const isSubscribe = keyword === 'subscribe';
       items.push({
         label: keyword,
-        detail: 'keyword',
-        signature: keyword,
+        detail: isSubscribe ? "subscribe(peer, 'event', (args...) => { ... })" : 'keyword',
+        signature: isSubscribe ? "subscribe(peerId, 'event', (args...) => ...)" : keyword,
+        description: isSubscribe ? 'Handle an event from a remote peer.' : undefined,
         kind: 'keyword',
         insert: snippet.insert,
         caret: snippet.caret,
@@ -737,6 +837,7 @@ export function getCompletions(
       });
     }
     for (const fn of manifest.functions) {
+      if (fn.name === 'subscribe') continue;
       const args = fn.min === fn.max ? `${fn.min} args` : `${fn.min}..${fn.max} args`;
       items.push({
         label: fn.name,
@@ -748,6 +849,7 @@ export function getCompletions(
       });
     }
     for (const event of manifest.events) {
+      if (remoteEvent !== undefined && event.id === remoteEvent.id) continue;
       const snippet = eventSnippet(event.name, getEventArgNames(event.name));
       const params = getEventArgNames(event.name);
       items.push({

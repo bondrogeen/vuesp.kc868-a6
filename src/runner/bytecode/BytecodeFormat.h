@@ -15,7 +15,8 @@ namespace vuesp {
 namespace bytecode {
 
 static constexpr uint8_t kHeaderSize = 28;
-static constexpr uint8_t kVersion = 1;
+static constexpr uint8_t kVersion = 2;
+static constexpr uint8_t kHandlerSize = 11;
 static constexpr uint16_t kMaxCodeBytes = VBC_MAX_CODE_BYTES;
 static constexpr uint8_t kMaxContexts = VBC_MAX_CONTEXTS;
 static constexpr uint16_t kStackSize = VBC_STACK_SIZE;
@@ -83,6 +84,7 @@ struct HandlerRef {
   uint16_t nameConst;
   uint16_t entry;
   uint16_t end;
+  uint32_t peerId;
 };
 
 enum class ParseError : uint8_t {

@@ -10,12 +10,13 @@ project:
   board: esp32
   buildProfile: standard
   # firmwareVersion/deviceName feed the generated [common] section and build flags.
-  firmwareVersion: "6.10.0"
+  firmwareVersion: "7.1.2"
   deviceName: "vuesp.kc868-a6"
 
 features:
   script: true
   modbus: true
+  i2c: true
   serial: true
   discovery: true
   dashboard: true
@@ -147,6 +148,10 @@ script:
       name: udp
       args: [peer, type, size]
       description: UDP packet
+    - id: 30
+      name: remote
+      dynamicArgs: true
+      description: remote event from peer
   functions:
     - id: 6
       name: input
@@ -172,6 +177,18 @@ script:
       maxArgs: 2
       ret: int
       description: send UDP data
+    - id: 3
+      name: subscribe
+      minArgs: 2
+      maxArgs: 3
+      ret: int
+      description: subscribe to peer event
+    - id: 4
+      name: unsubscribe
+      minArgs: 1
+      maxArgs: 2
+      ret: int
+      description: unsubscribe from peer event
     - id: 8
       name: udpData
       minArgs: 1
@@ -201,15 +218,15 @@ web:
       - name: menu.dashboard
         icon: dashboard
         path: /dashboard/
-      - name: menu.script
-        icon: script
-        path: /script/
       - name: menu.settings
         icon: settings
         path: /device/settings/
       - name: menu.fs
         icon: storage
         path: /device/storage/
+      - name: menu.script
+        icon: script
+        path: /script/
       - name: GPIO
         icon: gpio
         path: /device/gpio/
@@ -221,6 +238,10 @@ web:
         icon: plug
         path: /device/serial/
         feature: serial
+      - name: menu.i2c
+        icon: socket
+        path: /device/i2c/
+        feature: i2c
   pages:
     gpio: true
     settings: true

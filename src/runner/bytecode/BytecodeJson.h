@@ -17,11 +17,11 @@ namespace bytecode {
 //
 // Worst case for /api/vm/capabilities: 292 bytes of fixed text (3-5 digit
 // limits), a function entry takes 55 bytes plus its name, an event entry 33
-// bytes plus its name. The generated manifest keeps names short; the 72/48
-// bytes per entry leave room for names up to 17/15 chars. Current manifest:
-// 1328 of 1736 bytes, 1708 bytes if every number and name hits that bound.
+// bytes plus its name. The generated manifest keeps names short; the 73/49
+// bytes per entry include a separator and leave room for names up to 17/15
+// chars. Current device manifest: 1649 of 2146 bytes.
 static constexpr size_t kCapabilitiesJsonBytes =
-    320 + (size_t)kScriptFunctionCount * 72 + (size_t)kScriptEventCount * 48;
+    292 + (size_t)kScriptFunctionCount * 73 + (size_t)kScriptEventCount * 49;
 
 // [{"name":"<16>","state":<3>},...]: the longest entry with its separator is
 // 40 bytes, so the 16-entry limit would produce 601 bytes. Current device with

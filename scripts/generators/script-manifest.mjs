@@ -12,8 +12,8 @@
 // The generated header already reflects the project's feature flags (for example
 // VUESP_MODBUS), so the web manifest matches the current build. The host build
 // still gets the board and feature defines from vuesp.config.yaml, so platform
-// guards such as ESP8266 / ESP32 / ARDUINO_ESP32C3_DEV are evaluated exactly as
-// in firmware.
+// guards such as ESP8266 / ESP32 / ARDUINO_ESP32C3_DEV / ARDUINO_ESP32S3_DEV
+// are evaluated exactly as in firmware.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -38,13 +38,14 @@ const tempDir = mkdtempSync(join(tmpdir(), 'vuesp-manifest-'));
 const binary = join(tempDir, 'manifest-gen');
 
 // Defines the Arduino core passes for each board: scriptManifest.h and
-// features.h branch on ESP8266, ESP32 and ARDUINO_ESP32C3_DEV.
+// features.h branch on ESP8266, ESP32, ARDUINO_ESP32C3_DEV and ARDUINO_ESP32S3_DEV.
 const BOARD_DEFINES = {
   esp8266: ['ESP8266'],
   esp32: ['ESP32'],
   pico32: ['ESP32'],
   'esp32-c3': ['ESP32', 'ARDUINO_ESP32C3_DEV'],
   'esp32-c3-devkitm-1': ['ESP32', 'ARDUINO_ESP32C3_DEV'],
+  'esp32-s3': ['ESP32', 'ARDUINO_ESP32S3_DEV'],
 };
 
 const configPath = join(root, 'vuesp.config.yaml');
@@ -96,6 +97,7 @@ try {
     params: event.params,
     args: splitArgs(event.args),
     description: event.description,
+    dynamicArgs: event.dynamicArgs === true,
   }));
   const functions = manifest.functions.map((fn) => ({
     id: fn.id,
@@ -116,7 +118,8 @@ try {
   for (const event of events) {
     lines.push(
       `  { id: ${event.id}, name: ${quote(event.name)}, params: ${event.params}, ` +
-        `args: [${event.args.map(quote).join(', ')}], description: ${quote(event.description)} },`,
+        `args: [${event.args.map(quote).join(', ')}], description: ${quote(event.description)}, ` +
+        `dynamicArgs: ${event.dynamicArgs} },`,
     );
   }
 

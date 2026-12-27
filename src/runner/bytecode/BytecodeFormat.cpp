@@ -133,7 +133,8 @@ bool parseContainer(const uint8_t* data, uint16_t size, ContainerView& out, Pars
   out.blocks = data + offset;
   offset = (uint16_t)blocksEnd;
 
-  const uint32_t handlersEnd = (uint32_t)offset + (uint32_t)header.handlerCount * 7u;
+  const uint32_t handlersEnd =
+      (uint32_t)offset + (uint32_t)header.handlerCount * kHandlerSize;
   if (handlersEnd != size) {
     error = handlersEnd > size ? ParseError::BOUNDS : ParseError::TRAILING;
     return false;
@@ -173,11 +174,12 @@ bool getBlock(const ContainerView& view, uint16_t index, BlockRef& out) {
 
 bool getHandler(const ContainerView& view, uint16_t index, HandlerRef& out) {
   if (index >= view.header.handlerCount || !view.handlers) return false;
-  const uint8_t* p = view.handlers + (uint32_t)index * 7u;
+  const uint8_t* p = view.handlers + (uint32_t)index * kHandlerSize;
   out.eventId = p[0];
   out.nameConst = readU16(p + 1);
   out.entry = readU16(p + 3);
   out.end = readU16(p + 5);
+  out.peerId = readU32(p + 7);
   return true;
 }
 

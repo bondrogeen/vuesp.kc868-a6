@@ -7,14 +7,14 @@
 #include "./ConfigFormat.h"
 
 #define CONFIG_STORE_PATH "/tmp/config.bin"
-#define CONFIG_LEGACY_DEVICE_PATH "/tmp/device.io"
-#define CONFIG_LEGACY_GPIO_PATH "/tmp/gpio.bin"
 
 #define CONFIG_STORE_FORMAT_VERSION 1
 #define CONFIG_DEVICE_VERSION 2
-#define CONFIG_PORTS_VERSION 1
-#define CONFIG_MODBUS_VERSION 5
-#define CONFIG_SERIAL_VERSION 1
+#define CONFIG_PORTS_VERSION 5
+#define CONFIG_MODBUS_VERSION 6
+#define CONFIG_SERIAL_VERSION 2
+#define CONFIG_I2C_VERSION 1
+#define CONFIG_USB_VERSION 1
 
 // The binary store layout (header offsets, record offsets, CRC-32) lives in
 // ConfigFormat.h; the file is a contract fixed by CONFIG_STORE_FORMAT_VERSION.
@@ -24,8 +24,14 @@
 #endif
 
 // Fixed arena for data copied by write(); no heap, no lifetime requirements.
+// ESP32 boards store the full ports table (up to 33 pins x 13-byte PortConfig)
+// plus other pending records; ESP8266's table has 12 entries (9 regular + 3 fixed).
 #ifndef CONFIG_STORE_ARENA_SIZE
-#define CONFIG_STORE_ARENA_SIZE 384
+#if defined(ESP8266)
+#define CONFIG_STORE_ARENA_SIZE 320
+#else
+#define CONFIG_STORE_ARENA_SIZE 1280
+#endif
 #endif
 
 // Do not write the config file more often than this.

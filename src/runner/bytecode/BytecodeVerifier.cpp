@@ -28,6 +28,23 @@ bool fail(VerifyResult& result, VerifyError error, uint16_t offset) {
   return false;
 }
 
+const uint8_t kRemoteEventNameMax = 16;
+const uint32_t kBroadcastPeerId = 0xFFFFFFFFu;
+
+bool validRemoteEventName(const uint8_t* data, uint16_t length) {
+  if (!data || length == 0 || length > kRemoteEventNameMax) return false;
+  for (uint16_t i = 0; i < length; i++) {
+    const uint8_t c = data[i];
+    if (c >= (uint8_t)'a' && c <= (uint8_t)'z') continue;
+    if (c == (uint8_t)'_') continue;
+    if (i == 0) return false;
+    if (c >= (uint8_t)'0' && c <= (uint8_t)'9') continue;
+    if (c == (uint8_t)'-') continue;
+    return false;
+  }
+  return true;
+}
+
 const FunctionSpec* findFunction(const Capabilities& caps, uint8_t id) {
   for (uint8_t i = 0; i < caps.functionCount; i++) {
     if (caps.functions[i].id == id) return &caps.functions[i];
@@ -314,11 +331,29 @@ bool verifyContainer(const ContainerView& view, const Capabilities& caps, Verify
     if (!getHandler(view, i, handler)) {
       return fail(result, VerifyError::BOUNDS, 0);
     }
-    if (!findEvent(caps, handler.eventId)) {
+    const EventSpec* event = findEvent(caps, handler.eventId);
+    if (!event) {
       return fail(result, VerifyError::EVENT, handler.entry);
     }
-    if (!constantOf(view, handler.nameConst, ConstantTag::STRING, 0)) {
-      return fail(result, VerifyError::EVENT, handler.entry);
+    if (event->dynamicArgs && event->name &&
+        strcmp(event->name, "remote") == 0) {
+      ConstantRef nameRef;
+      if (!getConstant(view, handler.nameConst, nameRef) ||
+          (nameRef.tag != ConstantTag::STRING &&
+           nameRef.tag != ConstantTag::NAME) ||
+          !validRemoteEventName(nameRef.data, nameRef.len)) {
+        return fail(result, VerifyError::EVENT, handler.entry);
+      }
+      if (handler.peerId == 0 || handler.peerId == kBroadcastPeerId) {
+        return fail(result, VerifyError::EVENT, handler.entry);
+      }
+    } else {
+      if (!constantOf(view, handler.nameConst, ConstantTag::STRING, 0)) {
+        return fail(result, VerifyError::EVENT, handler.entry);
+      }
+      if (handler.peerId != 0) {
+        return fail(result, VerifyError::EVENT, handler.entry);
+      }
     }
     if (handler.entry >= handler.end || handler.end > codeLength ||
         !isBoundary(handler.entry) ||

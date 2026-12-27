@@ -43,6 +43,7 @@ export const useWebSocket = defineStore('webSocket', {
     init() {
       this.infoLoaded = false;
       this.onSend(KEY.INFO);
+      this.onSend(KEY.VARS);
       event.emit('init');
       this.isInit = true;
     },

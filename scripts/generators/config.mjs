@@ -8,6 +8,7 @@
 // Outputs:
 //   src/generated/vuespConfig.h
 //   src/generated/scriptManifest.h
+//   src/generated/scriptEventsText.h
 //   vue/src/generated/vuespConfig.ts
 //   vue/src/generated/modules.ts
 //   vue/json/menu.json
@@ -21,6 +22,8 @@ import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { formatPublishedEventLines, sliceEventPages } from './events-text.mjs';
 
 const requireFromWeb = createRequire(new URL('../../vue/package.json', import.meta.url));
 let YAML;
@@ -39,7 +42,12 @@ const BOARDS = {
   esp32: { id: 2, label: 'ESP32' },
   pico32: { id: 2, label: 'ESP32 Pico32' },
   'esp32-c3-devkitm-1': { id: 2, label: 'ESP32-C3' },
+  'esp32-s3': { id: 2, label: 'ESP32-S3' },
 };
+
+const isReservedPin = (boardName, pin) =>
+  boardName === 'esp32-s3' &&
+  (pin === 19 || pin === 20 || (pin >= 22 && pin <= 37) || pin === 43 || pin === 44);
 
 const PROFILES = {
   basic: { maxCodeBytes: 256, cacheSlots: 12 },
@@ -47,16 +55,18 @@ const PROFILES = {
   pro: { maxCodeBytes: 1024, cacheSlots: 3 },
 };
 
-const PAGES = ['gpio', 'settings', 'storage'];
-const DASHBOARD_CARDS = ['button', 'date', 'dimmer', 'info', 'input', 'list', 'chart'];
+const PAGES = ['gpio', 'settings', 'storage', 'usb'];
+const DASHBOARD_CARDS = ['button', 'date', 'dimmer', 'info', 'input', 'list', 'chart', 'palette'];
 const FUNCTION_RETURNS = ['int', 'uint', 'float', 'string', 'array', 'none', 'any'];
 
 const SERVICE_PAGE_COMPONENTS = {
   settings: { name: 'ServiceSettings', from: '@/components/service/ServiceSettings.vue' },
   storage: { name: 'ServiceStorage', from: '@/components/service/ServiceStorage.vue' },
   gpio: { name: 'ServiceGPIO', from: '@/components/service/ServiceGPIO.vue' },
+  i2c: { name: 'ServiceI2c', from: '@/components/service/ServiceI2c.vue', requires: 'i2c' },
   modbus: { name: 'ServiceModbus', from: '@/components/service/ServiceModbus.vue', requires: 'modbus' },
   serial: { name: 'ServiceSerial', from: '@/components/service/ServiceSerial.vue', requires: 'serial' },
+  usb: { name: 'ServiceUsb', from: '@/components/service/ServiceUsb.vue', requires: 'usb' },
 };
 
 const DASHBOARD_COMPONENTS = {
@@ -67,6 +77,7 @@ const DASHBOARD_COMPONENTS = {
   input: { name: 'CardInput', from: 'vuesp-components/components' },
   list: { name: 'CardList', from: 'vuesp-components/components' },
   chart: { name: 'CardChart', from: '@/components/dashboard/CardChart.vue', default: true },
+  palette: { name: 'CardPalette', from: 'vuesp-components/components' },
 };
 
 const PIN_MODES = {
@@ -348,7 +359,7 @@ const project = {
   firmwareMajor: firmwareVersion[0],
   firmwareMinor: firmwareVersion[1],
   firmwarePatch: firmwareVersion[2],
-  deviceName: optionalString(rawProject.deviceName, 'vuesp.', 'project.deviceName'),
+  deviceName: optionalString(rawProject.deviceName, 'vuesp.device', 'project.deviceName'),
 };
 
 const rawFeatures = config.features ?? {};
@@ -415,8 +426,16 @@ if (features.storage) {
 
     if (bus === 'spi') {
       storage.sd.cs = integer(rawSd.cs, 0, 'storage.sd.cs', 0, 48);
+      if (isReservedPin(project.board, storage.sd.cs)) {
+        fail(`storage.sd.cs: GPIO ${storage.sd.cs} is reserved on ${project.board}`);
+      }
     } else {
-      if (project.board !== 'esp32' && project.board !== 'pico32' && project.board !== 'esp32-c3-devkitm-1') {
+      if (
+        project.board !== 'esp32' &&
+        project.board !== 'pico32' &&
+        project.board !== 'esp32-c3-devkitm-1' &&
+        project.board !== 'esp32-s3'
+      ) {
         fail('storage.sd.bus: "mmc" is supported only on ESP32 boards');
       }
       for (const pin of ['clk', 'cmd', 'd0']) {
@@ -426,6 +445,11 @@ if (features.storage) {
       storage.sd.cmd = integer(rawSd.cmd, 0, 'storage.sd.cmd', 0, 48);
       storage.sd.d0 = integer(rawSd.d0, 0, 'storage.sd.d0', 0, 48);
       storage.sd.frequency = integer(rawSd.frequency, 4000, 'storage.sd.frequency', 400, 40000);
+      for (const pin of ['clk', 'cmd', 'd0']) {
+        if (isReservedPin(project.board, storage.sd[pin])) {
+          fail(`storage.sd.${pin}: GPIO ${storage.sd[pin]} is reserved on ${project.board}`);
+        }
+      }
     }
   }
 }
@@ -505,7 +529,30 @@ if (features.serial) {
   const tx = integer(rawSerialHw.tx, null, 'hardware.serial.tx', 0, 48);
   if (rx === null) fail('hardware.serial.rx is required when features.serial is enabled');
   if (tx === null) fail('hardware.serial.tx is required when features.serial is enabled');
+  if (rx !== null && isReservedPin(project.board, rx)) {
+    fail(`hardware.serial.rx: GPIO ${rx} is reserved on ${project.board}`);
+  }
+  if (tx !== null && isReservedPin(project.board, tx)) {
+    fail(`hardware.serial.tx: GPIO ${tx} is reserved on ${project.board}`);
+  }
   hardwareSerial = { rx: rx ?? 0, tx: tx ?? 0 };
+}
+
+const rawUsb = config.usb ?? {};
+const rawUsbUart = rawUsb.uartBridge ?? {};
+const usb = {
+  uartBridge: {
+    tx: integer(rawUsbUart.tx, 17, 'usb.uartBridge.tx', 0, 48),
+    rx: integer(rawUsbUart.rx, 18, 'usb.uartBridge.rx', 0, 48),
+    en: integer(rawUsbUart.en, 4, 'usb.uartBridge.en', 0, 48),
+    boot: integer(rawUsbUart.boot, 5, 'usb.uartBridge.boot', 0, 48),
+  },
+};
+for (const pin of ['tx', 'rx', 'en', 'boot']) {
+  const gpio = usb.uartBridge[pin];
+  if (isReservedPin(project.board, gpio)) {
+    fail(`usb.uartBridge.${pin}: GPIO ${gpio} is reserved on ${project.board}`);
+  }
 }
 
 const rawPins = Array.isArray(config.hardware?.pins) ? config.hardware.pins : [];
@@ -516,8 +563,17 @@ const pins = rawPins.map((pin, index) => {
     return null;
   }
   const gpio = integer(pin.gpio, null, `${label}.gpio`, 0, 48);
+  if (gpio !== null && isReservedPin(project.board, gpio)) {
+    fail(`${label}.gpio: GPIO ${gpio} is reserved on ${project.board}`);
+  }
   const mode = pin.mode;
   if (!PIN_MODES[mode]) fail(`${label}.mode: expected one of ${Object.keys(PIN_MODES).join(', ')}`);
+  if (mode === 'dac' && project.board !== 'esp32' && project.board !== 'pico32') {
+    fail(`${label}.mode: "dac" is not supported on board "${project.board}"`);
+  }
+  if (project.board === 'esp32-s3' && mode === 'adc' && gpio !== null && (gpio < 1 || gpio > 18)) {
+    fail(`${label}.gpio: GPIO ${gpio} is not an ADC pin on esp32-s3`);
+  }
   const interrupt = pin.interrupt ?? 'off';
   if (!PIN_INTERRUPTS[interrupt]) fail(`${label}.interrupt: expected one of ${Object.keys(PIN_INTERRUPTS).join(', ')}`);
   return {
@@ -600,6 +656,10 @@ const events = rawEvents.map((event, index) => {
   if (args.length > maxEventParams) {
     fail(`${label}.args: ${args.length} arguments exceed maxEventParams=${maxEventParams}`);
   }
+  const dynamicArgs = boolean(event.dynamicArgs, false, `${label}.dynamicArgs`);
+  if (dynamicArgs && args.length > 0) {
+    fail(`${label}: dynamicArgs cannot be combined with args`);
+  }
   if (event.requires !== undefined && !EVENT_REQUIRES.includes(event.requires)) {
     fail(`${label}.requires: expected one of ${EVENT_REQUIRES.join(', ')}`);
   }
@@ -608,12 +668,20 @@ const events = rawEvents.map((event, index) => {
     name,
     args,
     params: args.length,
+    dynamicArgs,
     description: optionalString(event.description, '', `${label}.description`),
     requires: event.requires ?? null,
   };
 }).filter(Boolean);
 unique(events, 'id', 'script.events');
 unique(events, 'name', 'script.events');
+
+let eventsTextPages = [];
+try {
+  eventsTextPages = sliceEventPages(formatPublishedEventLines(events));
+} catch (error) {
+  fail(`script.events: ${error.message}`);
+}
 
 const rawFunctions = [...(Array.isArray(rawScript.functions) ? rawScript.functions : []), ...moduleFunctions];
 const functions = rawFunctions.map((fn, index) => {
@@ -705,11 +773,13 @@ const addMenu = (item) => {
 if (menuAuto) {
   addMenu({ name: 'menu.home', icon: 'home', path: '/' });
   if (features.dashboard) addMenu({ name: 'menu.dashboard', icon: 'dashboard', path: '/dashboard/' });
-  if (features.script) addMenu({ name: 'menu.script', icon: 'script', path: '/script/' });
   if (pages.settings) addMenu({ name: 'menu.settings', icon: 'settings', path: '/device/settings/' });
   if (pages.storage) addMenu({ name: 'menu.fs', icon: 'storage', path: '/device/storage/' });
+  if (features.script) addMenu({ name: 'menu.script', icon: 'script', path: '/script/' });
   if (pages.gpio) addMenu({ name: 'GPIO', icon: 'gpio', path: '/device/gpio/' });
+  if (features.i2c) addMenu({ name: 'I2C', icon: 'socket', path: '/device/i2c/' });
   if (features.serial) addMenu({ name: 'SERIAL', icon: 'plug', path: '/device/serial/' });
+  if (features.usb) addMenu({ name: 'menu.usb', icon: 'plug', path: '/device/usb/' });
 }
 for (const item of extraMenu) addMenu(item);
 
@@ -774,6 +844,21 @@ const storageMacros = [
   `#endif`,
 ].join('\n');
 
+const usbMacros = [
+  `#ifndef VUESP_USB_UART_TX`,
+  `#define VUESP_USB_UART_TX ${usb.uartBridge.tx}`,
+  `#endif`,
+  `#ifndef VUESP_USB_UART_RX`,
+  `#define VUESP_USB_UART_RX ${usb.uartBridge.rx}`,
+  `#endif`,
+  `#ifndef VUESP_USB_UART_EN`,
+  `#define VUESP_USB_UART_EN ${usb.uartBridge.en}`,
+  `#endif`,
+  `#ifndef VUESP_USB_UART_BOOT`,
+  `#define VUESP_USB_UART_BOOT ${usb.uartBridge.boot}`,
+  `#endif`,
+].join('\n');
+
 const renderConfigHeader = () => `#ifndef VUESP_GENERATED_CONFIG_H
 #define VUESP_GENERATED_CONFIG_H
 
@@ -792,6 +877,9 @@ ${featureMacros}
 
 // Storage sub-features (LittleFS browser and optional SD card).
 ${storageMacros}
+
+// USB UART bridge pins (usb.uartBridge).
+${usbMacros}
 
 // Logging and network defaults.
 #ifndef VUESP_LOG_LEVEL
@@ -1012,7 +1100,7 @@ const renderScriptManifest = () => {
   for (const event of events) {
     if (event.requires === 'modbus') lines.push('#if VUESP_MODBUS');
     lines.push(
-      `    {${event.id}, ${cString(event.name)}, ${event.params}, ${cString(event.args.join(','))}, ${cString(event.description)}},`,
+      `    {${event.id}, ${cString(event.name)}, ${event.params}, ${cString(event.args.join(','))}, ${cString(event.description)}, ${event.dynamicArgs ? 'true' : 'false'}},`,
     );
     if (event.requires === 'modbus') lines.push('#endif');
   }
@@ -1047,6 +1135,33 @@ const renderScriptManifest = () => {
   return lines.join('\n');
 };
 
+const renderScriptEventsText = () => {
+  const lines = [
+    '#ifndef VUESP_SCRIPT_EVENTS_TEXT_H',
+    '#define VUESP_SCRIPT_EVENTS_TEXT_H',
+    '',
+    '#include <stdint.h>',
+    '',
+    '// AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.',
+    '// Run: node scripts/generators/config.mjs',
+    '',
+  ];
+  if (eventsTextPages.length === 0) {
+    lines.push('static const char* const kScriptEventsPages[] = {""};');
+    lines.push('static const uint8_t kScriptEventsPageCount = 0;');
+  } else {
+    lines.push('static const char* const kScriptEventsPages[] = {');
+    for (const page of eventsTextPages) {
+      lines.push(`    ${cString(page)},`);
+    }
+    lines.push('};');
+    lines.push('static const uint8_t kScriptEventsPageCount =');
+    lines.push('    (uint8_t)(sizeof(kScriptEventsPages) / sizeof(kScriptEventsPages[0]));');
+  }
+  lines.push('', '#endif', '');
+  return lines.join('\n');
+};
+
 const configSnapshot = {
   version,
   project: {
@@ -1065,6 +1180,7 @@ const configSnapshot = {
   },
   logging,
   storage,
+  usb,
   script: {
     maxCodeBytes: scriptLimits.maxCodeBytes,
     cacheSlots: scriptLimits.cacheSlots,
@@ -1245,7 +1361,17 @@ const renderProtocolModulesHeader = () => {
 
 const renderPlatformioIni = () => {
   const filters = ['+<*>', '-<tests/*>', ...disabledSrcExcludes.map((pattern) => `-<${pattern}>`)];
-  return `; AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.\n; Run: node scripts/generators/config.mjs\n\n[common]\nfirmware_version = '{${project.firmwareMajor}, ${project.firmwareMinor}, ${project.firmwarePatch}}'\ndevice_name = '${JSON.stringify(project.deviceName)}'\n\n[platformio]\ndefault_envs = ${project.board}\n\n[env]\nbuild_src_filter = ${filters.join(' ')}\n`;
+  const usbFlags = features.usb
+    ? { mode: 0, cdc: 0, msc: 0, dfu: 0 }
+    : { mode: 1, cdc: 1, msc: 0, dfu: 0 };
+  // PlatformIO build_unflags removes every matching CPPDEFINES entry, including
+  // a generated -DARDUINO_USB_MODE=1. With USB off the board default already
+  // provides =1, so only the OTG mode passes the define and removes the default.
+  const usbModeFlag = usbFlags.mode === 0 ? `-D ARDUINO_USB_MODE=${usbFlags.mode}` : '';
+  const usbUnflags = usbFlags.mode === 0 ? '-DARDUINO_USB_MODE=1' : '';
+  const usbUnflagsLine = usbUnflags ? `usb_unflags = ${usbUnflags}` : 'usb_unflags =';
+  const usbModeFlagLine = usbModeFlag ? `usb_mode_flag = ${usbModeFlag}` : 'usb_mode_flag =';
+  return `; AUTO-GENERATED from vuesp.config.yaml — do not edit by hand.\n; Run: node scripts/generators/config.mjs\n\n[common]\nfirmware_version = '{${project.firmwareMajor}, ${project.firmwareMinor}, ${project.firmwarePatch}}'\ndevice_name = '${JSON.stringify(project.deviceName)}'\nusb_mode = ${usbFlags.mode}\nusb_cdc_on_boot = ${usbFlags.cdc}\nusb_msc_on_boot = ${usbFlags.msc}\nusb_dfu_on_boot = ${usbFlags.dfu}\n${usbUnflagsLine}\n${usbModeFlagLine}\n\n[platformio]\ndefault_envs = ${project.board}\n\n[env]\nbuild_src_filter = ${filters.join(' ')}\n`;
 };
 
 const renderSchema = () => {
@@ -1314,6 +1440,24 @@ const renderSchema = () => {
         title: 'Модули',
         description: 'Включение модулей прошивки и веб-части.',
         properties: featureProperties,
+        additionalProperties: false,
+      },
+      usb: {
+        type: 'object',
+        title: 'USB OTG',
+        properties: {
+          uartBridge: {
+            type: 'object',
+            title: 'UART-мост',
+            properties: {
+              tx: { type: 'integer', minimum: 0, maximum: 48, default: 17, title: 'TX GPIO' },
+              rx: { type: 'integer', minimum: 0, maximum: 48, default: 18, title: 'RX GPIO' },
+              en: { type: 'integer', minimum: 0, maximum: 48, default: 4, title: 'EN GPIO' },
+              boot: { type: 'integer', minimum: 0, maximum: 48, default: 5, title: 'BOOT GPIO' },
+            },
+            additionalProperties: false,
+          },
+        },
         additionalProperties: false,
       },
       hardware: {
@@ -1506,6 +1650,7 @@ const renderSchema = () => {
                 id: { type: 'integer', minimum: 1, maximum: 255 },
                 name: { type: 'string' },
                 args: { type: 'array', items: { type: 'string' } },
+                dynamicArgs: { type: 'boolean', default: false },
                 description: { type: 'string' },
                 requires: { enum: EVENT_REQUIRES },
               },
@@ -1599,6 +1744,7 @@ const resolved = {
     defaultEnv: project.board,
   },
   features,
+  usb,
   enabledModules: FEATURES.filter((id) => features[id]),
   firmware: {
     files: FEATURES.filter((id) => features[id]).flatMap((id) => MODULES[id]?.firmware?.files ?? []),
@@ -1622,6 +1768,7 @@ const resolved = {
 
 writeOrCheck('src/generated/vuespConfig.h', renderConfigHeader());
 writeOrCheck('src/generated/scriptManifest.h', renderScriptManifest());
+writeOrCheck('src/generated/scriptEventsText.h', renderScriptEventsText());
 writeOrCheck('vue/src/generated/vuespConfig.ts', renderTsConfig());
 writeOrCheck('vue/src/generated/modules.ts', renderModulesTs());
 writeOrCheck('vue/src/generated/servicePages.ts', renderServicePages());
@@ -1660,7 +1807,7 @@ if (check) {
   }
   console.log('[config] up to date');
 } else {
-  console.log('[config] generated vuespConfig.h, scriptManifest.h, web config, pages, locales and menu');
+  console.log('[config] generated vuespConfig.h, scriptManifest.h, scriptEventsText.h, web config, pages, locales and menu');
 }
 
 if (process.argv.includes('--preview')) {

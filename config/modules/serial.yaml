@@ -16,6 +16,7 @@ requires:
   board:
     - esp32
     - pico32
+    - esp32-s3
 
 firmware:
   files:

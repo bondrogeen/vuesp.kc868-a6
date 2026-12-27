@@ -2,13 +2,17 @@
 
 Fade::Channel::Channel() : gpio(0), targetValue(0), currentValue(0), startValue(0), 
                            startTime(0), duration(0), gamma(3),
-                           active(false), initialized(false), firstLoop(true) {}
+                           active(false), initialized(false), firstLoop(true),
+                           lastLinear(UINT16_MAX) {}
 
-Fade::Fade() : portProvider(nullptr), stateChangeProvider(nullptr), maxChannels(0), defaultGamma(3) {}
+Fade::Fade() : portProvider(nullptr), stateChangeProvider(nullptr), maxChannels(0), defaultGamma(3),
+               activeChannels(0), lastUpdate(0) {}
 
 void Fade::init(uint8_t maxChannelsCount, uint8_t gamma) {
     maxChannels = maxChannelsCount;
     defaultGamma = gamma;
+    activeChannels = 0;
+    lastUpdate = 0;
     channels.resize(maxChannelsCount);
     for (uint8_t i = 0; i < maxChannelsCount; i++) {
         channels[i] = Channel();
@@ -33,7 +37,8 @@ uint16_t Fade::gammaCorrection(uint16_t value, uint8_t gamma) {
     if (value == 255) return 255;
     
     float normalized = (float)value / 255.0f;
-    float corrected = powf(normalized, (float)gamma);
+    float corrected = gamma == 3 ? normalized * normalized * normalized
+                                 : powf(normalized, (float)gamma);
     return (uint16_t)(corrected * 255.0f + 0.5f);
 }
 
@@ -59,9 +64,9 @@ bool Fade::start(uint8_t gpio, uint16_t targetValue, unsigned long duration, uin
         ch.targetValue = targetValue;
         ch.duration = duration;
         ch.gamma = gamma;
-        ch.startTime = millis();
         ch.active = true;
         ch.firstLoop = true;
+        ch.lastLinear = UINT16_MAX;
         return true;
     }
     
@@ -74,8 +79,9 @@ bool Fade::start(uint8_t gpio, uint16_t targetValue, unsigned long duration, uin
     ch.gamma = gamma;
     ch.active = true;
     ch.initialized = true;
-    ch.startTime = millis();
     ch.firstLoop = true;
+    ch.lastLinear = UINT16_MAX;
+    activeChannels++;
 
     uint16_t currentVal;
     if (readPortValue(gpio, currentVal)) {
@@ -94,6 +100,7 @@ bool Fade::stop(uint8_t gpio) {
     for (uint8_t i = 0; i < channels.size(); i++) {
         if (channels[i].gpio == gpio && channels[i].active) {
             channels[i].active = false;
+            if (activeChannels) activeChannels--;
             return true;
         }
     }
@@ -114,8 +121,10 @@ uint16_t Fade::getCurrentValue(uint8_t gpio) {
     return 0;
 }
 
-void Fade::loop() {
-    unsigned long currentTime = millis();
+void Fade::loop(uint32_t now) {
+    if (!activeChannels || now == lastUpdate) return;
+    lastUpdate = now;
+    const unsigned long currentTime = now;
     for (uint8_t i = 0; i < channels.size(); i++) {
         Channel& ch = channels[i];
         if (!ch.active || !ch.initialized) continue;
@@ -134,6 +143,7 @@ void Fade::loop() {
         
         if (elapsed >= ch.duration) {
             ch.active = false;
+            if (activeChannels) activeChannels--;
             uint16_t finalValue = gammaCorrection(ch.targetValue, ch.gamma);
             if (ch.currentValue != finalValue) {
                 ch.currentValue = finalValue;
@@ -157,6 +167,8 @@ void Fade::loop() {
             linearValue = ch.startValue - (ch.startValue - ch.targetValue) * progress;
         }
         if (linearValue > 255) linearValue = 255;
+        if (linearValue == ch.lastLinear) continue;
+        ch.lastLinear = linearValue;
         
         uint16_t gammaValue = gammaCorrection(linearValue, ch.gamma);
         

@@ -25,6 +25,7 @@ class Fade {
     bool active;
     bool initialized;
     bool firstLoop;
+    uint16_t lastLinear;
     Channel();
   };
 
@@ -33,6 +34,8 @@ class Fade {
   StateFadeChangeProvider stateChangeProvider;
   uint8_t maxChannels;
   uint8_t defaultGamma;
+  uint8_t activeChannels;
+  uint32_t lastUpdate;
 
   bool readPortValue(uint8_t gpio, uint16_t& value);
   uint16_t gammaCorrection(uint16_t value, uint8_t gamma);
@@ -47,7 +50,7 @@ class Fade {
   bool stop(uint8_t gpio);
   bool isActive(uint8_t gpio);
   uint16_t getCurrentValue(uint8_t gpio);
-  void loop();
+  void loop(uint32_t now);
 };
 
 #endif

@@ -1,0 +1,257 @@
+# Declarative board pin map for ESP32-S3.
+# Source of truth for web pin filtering and firmware validation.
+# Format: config/boards/README.md. After editing run: cd vue && npm run board-pins
+version: 1
+id: esp32-s3
+name: ESP32-S3
+boards:
+  - esp32-s3
+note: >-
+  ESP32-S3 (esp32-s3). GPIO19/20 are native USB; GPIO22-25 are not available;
+  GPIO26-37 are flash/PSRAM; GPIO43/44 are UART0. ADC on GPIO1-20; no DAC.
+  GPIO0/3/45/46 are strapping pins.
+
+i2c:
+  supported: true
+  sda: 8
+  scl: 9
+  frequencies: [100000, 400000]
+  note: >-
+    Two hardware I2C controllers; default SDA GPIO8 / SCL GPIO9; pins are
+    routable via the GPIO matrix.
+
+uart:
+  - id: 0
+    name: UART0
+    system: true
+    tx: true
+    rx: true
+    txOnly: false
+    note: >-
+      Boot/console UART; default TX GPIO43 / RX GPIO44; remappable via the
+      GPIO matrix.
+  - id: 1
+    name: UART1
+    system: false
+    tx: true
+    rx: true
+    txOnly: false
+    note: 'Remappable via the GPIO matrix.'
+  - id: 2
+    name: UART2
+    system: false
+    tx: true
+    rx: true
+    txOnly: false
+    note: 'Remappable via the GPIO matrix.'
+
+occupied:
+  - { gpio: 19, reason: usb }
+  - { gpio: 20, reason: usb }
+  - { gpio: 22, reason: unavailable }
+  - { gpio: 23, reason: unavailable }
+  - { gpio: 24, reason: unavailable }
+  - { gpio: 25, reason: unavailable }
+  - { gpio: 26, reason: flash }
+  - { gpio: 27, reason: flash }
+  - { gpio: 28, reason: flash }
+  - { gpio: 29, reason: flash }
+  - { gpio: 30, reason: flash }
+  - { gpio: 31, reason: flash }
+  - { gpio: 32, reason: flash }
+  - { gpio: 33, reason: psram }
+  - { gpio: 34, reason: psram }
+  - { gpio: 35, reason: psram }
+  - { gpio: 36, reason: psram }
+  - { gpio: 37, reason: psram }
+  - { gpio: 43, reason: system-uart }
+  - { gpio: 44, reason: system-uart }
+
+pins:
+  - gpio: 0
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Strapping: boot mode.'
+  - gpio: 1
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 2
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 3
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Strapping: JTAG signal source select; ADC1.'
+  - gpio: 4
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 5
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 6
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 7
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 8
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1; default I2C SDA.'
+  - gpio: 9
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1; default I2C SCL.'
+  - gpio: 10
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 11
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2; use ADC1 when Wi-Fi is active.'
+  - gpio: 12
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2; use ADC1 when Wi-Fi is active.'
+  - gpio: 13
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2; use ADC1 when Wi-Fi is active.'
+  - gpio: 14
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2; use ADC1 when Wi-Fi is active.'
+  - gpio: 15
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2; use ADC1 when Wi-Fi is active.'
+  - gpio: 16
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2; use ADC1 when Wi-Fi is active.'
+  - gpio: 17
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2; use ADC1 when Wi-Fi is active.'
+  - gpio: 18
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2; use ADC1 when Wi-Fi is active.'
+  - gpio: 19
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    reserved: true
+    reason: usb
+    note: 'Native USB D- (GPIO19); reserved for USB OTG/CDC. ADC2.'
+  - gpio: 20
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    reserved: true
+    reason: usb
+    note: 'Native USB D+ (GPIO20); reserved for USB OTG/CDC. ADC2.'
+  - gpio: 21
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'No ADC on GPIO21.'
+  - gpio: 22
+    capabilities: []
+    reserved: true
+    reason: unavailable
+    note: 'GPIO22-25 are not available on ESP32-S3.'
+  - gpio: 23
+    capabilities: []
+    reserved: true
+    reason: unavailable
+    note: 'GPIO22-25 are not available on ESP32-S3.'
+  - gpio: 24
+    capabilities: []
+    reserved: true
+    reason: unavailable
+    note: 'GPIO22-25 are not available on ESP32-S3.'
+  - gpio: 25
+    capabilities: []
+    reserved: true
+    reason: unavailable
+    note: 'GPIO22-25 are not available on ESP32-S3.'
+  - gpio: 26
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO26-32) on ESP32-S3; not usable.'
+  - gpio: 27
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO26-32) on ESP32-S3; not usable.'
+  - gpio: 28
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO26-32) on ESP32-S3; not usable.'
+  - gpio: 29
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO26-32) on ESP32-S3; not usable.'
+  - gpio: 30
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO26-32) on ESP32-S3; not usable.'
+  - gpio: 31
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO26-32) on ESP32-S3; not usable.'
+  - gpio: 32
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO26-32) on ESP32-S3; not usable.'
+  - gpio: 33
+    capabilities: []
+    reserved: true
+    reason: psram
+    note: 'Octal PSRAM (GPIO33-37) on modules with PSRAM; not usable.'
+  - gpio: 34
+    capabilities: []
+    reserved: true
+    reason: psram
+    note: 'Octal PSRAM (GPIO33-37) on modules with PSRAM; not usable.'
+  - gpio: 35
+    capabilities: []
+    reserved: true
+    reason: psram
+    note: 'Octal PSRAM (GPIO33-37) on modules with PSRAM; not usable.'
+  - gpio: 36
+    capabilities: []
+    reserved: true
+    reason: psram
+    note: 'Octal PSRAM (GPIO33-37) on modules with PSRAM; not usable.'
+  - gpio: 37
+    capabilities: []
+    reserved: true
+    reason: psram
+    note: 'Octal PSRAM (GPIO33-37) on modules with PSRAM; not usable.'
+  - gpio: 38
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'No ADC.'
+  - gpio: 39
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'No ADC.'
+  - gpio: 40
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'No ADC.'
+  - gpio: 41
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'No ADC.'
+  - gpio: 42
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'No ADC.'
+  - gpio: 43
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    reserved: true
+    reason: system-uart
+    note: 'UART0 TX (boot console); default TX GPIO43.'
+  - gpio: 44
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    reserved: true
+    reason: system-uart
+    note: 'UART0 RX (boot console); default RX GPIO44.'
+  - gpio: 45
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Strapping: VDD_SPI voltage selection; sampled at reset.'
+  - gpio: 46
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Strapping: sampled at reset.'
+  - gpio: 47
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'General-purpose pin.'
+  - gpio: 48
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Onboard RGB LED on ESP32-S3-DevKitC-1.'

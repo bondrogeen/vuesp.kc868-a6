@@ -16,6 +16,9 @@
 // Small constant JSON replies are string literals: returning const char* keeps
 // them off the heap (F9), the web response copies them synchronously.
 const char* status(uint8_t state);
+// Content type for inline file preview: source-like text stays text/plain,
+// images and PDF keep their type, everything else is octet-stream.
+const char* mimeTypeForPath(const String& path);
 void setupServer();
 void loopServer(uint32_t now);
 

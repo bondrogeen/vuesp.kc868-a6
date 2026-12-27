@@ -10,11 +10,6 @@
     "path": "/dashboard/"
   },
   {
-    "name": "menu.script",
-    "icon": "script",
-    "path": "/script/"
-  },
-  {
     "name": "menu.settings",
     "icon": "settings",
     "path": "/device/settings/"
@@ -23,6 +18,11 @@
     "name": "menu.fs",
     "icon": "storage",
     "path": "/device/storage/"
+  },
+  {
+    "name": "menu.script",
+    "icon": "script",
+    "path": "/script/"
   },
   {
     "name": "GPIO",
@@ -38,5 +38,10 @@
     "name": "SERIAL",
     "icon": "plug",
     "path": "/device/serial/"
+  },
+  {
+    "name": "menu.i2c",
+    "icon": "socket",
+    "path": "/device/i2c/"
   }
 ]

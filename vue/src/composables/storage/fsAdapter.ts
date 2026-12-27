@@ -97,7 +97,9 @@ export const createFsAdapter = (): IStorageAdapter => {
 
   const createFolder = async (path: string[], name: string): Promise<boolean> => {
     const full = `${dirPath(path)}${name}`;
-    const { data } = await useFetch(`${PATH_FS}?mkdir=${encodeURIComponent(full)}`).post().json();
+    const { data } = await useFetch(`${PATH_FS}?mkdir=${encodeURIComponent(full)}`)
+      .post()
+      .json();
     if (!data.value?.state) {
       onDialog({ value: true, message: $t('storage.createError') });
       return false;
@@ -107,9 +109,7 @@ export const createFsAdapter = (): IStorageAdapter => {
   };
 
   const move = async (from: string, to: string): Promise<boolean> => {
-    const { data } = await useFetch(
-      `${PATH_FS}?rename=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
-    )
+    const { data } = await useFetch(`${PATH_FS}?rename=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)
       .post()
       .json();
     if (!data.value?.state) return false;
@@ -137,8 +137,10 @@ export const createFsAdapter = (): IStorageAdapter => {
     return true;
   };
 
+  const fileUrl = (path: string[], file: IStorageFile, inline = false) => `${PATH_FS}?file=${encodeURIComponent(filePath(path, file))}${inline ? '&inline=1' : ''}`;
+
   const download = (path: string[], file: IStorageFile) => {
-    createDownloadLink(`${PATH_FS}?file=${encodeURIComponent(filePath(path, file))}`, file.name);
+    createDownloadLink(fileUrl(path, file), file.name);
   };
 
   return {
@@ -160,12 +162,8 @@ export const createFsAdapter = (): IStorageAdapter => {
     remove,
     format,
     download,
-    confirmRemove: (path, file) =>
-      filePath(path, file).includes('www')
-        ? 'dialog.wwwDir'
-        : file.isDir
-          ? 'storage.deleteDir'
-          : null,
+    fileUrl,
+    confirmRemove: (path, file) => (filePath(path, file).includes('www') ? 'dialog.wwwDir' : file.isDir ? 'storage.deleteDir' : null),
     init(api: IStorageBrowserApi) {
       onSend(KEY.INFO);
       watch(
@@ -173,7 +171,7 @@ export const createFsAdapter = (): IStorageAdapter => {
         (ready) => {
           if (ready) void api.refresh();
         },
-        { immediate: true },
+        { immediate: true }
       );
     },
   };

@@ -643,13 +643,7 @@ void BytecodeService::stopAll() { _vm.stopAll(); }
 
 bool BytecodeService::emitEvent(const char* name, uint8_t count,
                                 const int32_t* params) {
-  if (!name) return false;
-  for (uint8_t i = 0; i < kScriptEventCount; i++) {
-    if (strcmp(kScriptEvents[i].name, name) == 0) {
-      return _vm.emitEvent(kScriptEvents[i].id, count, params);
-    }
-  }
-  return false;
+  return _vm.emitEventByName(name, count, params);
 }
 
 uint8_t BytecodeService::scriptCount() const { return _vm.scriptCount(); }

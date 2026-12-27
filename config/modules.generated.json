@@ -90,6 +90,54 @@
       }
     },
     {
+      "id": "i2c",
+      "label": {
+        "ru": "I2C",
+        "en": "I2C"
+      },
+      "description": {
+        "ru": "Шина I2C: настройка, сканирование и обмен с устройствами.",
+        "en": "I2C bus: setup, scan and device transfers."
+      },
+      "category": "integration",
+      "default": false,
+      "removable": true,
+      "requires": {
+        "board": [
+          "esp8266",
+          "esp32",
+          "pico32",
+          "esp32-c3-devkitm-1",
+          "esp32-s3"
+        ]
+      },
+      "conflicts": {},
+      "firmware": {
+        "files": [
+          "src/i2c"
+        ],
+        "srcFilter": {
+          "exclude": [
+            "i2c/*"
+          ]
+        },
+        "protocol": {
+          "file": "src/i2c/protocol.h",
+          "structs": [
+            "I2c"
+          ]
+        }
+      },
+      "web": {
+        "servicePages": [
+          "i2c"
+        ],
+        "locales": [
+          "i2c"
+        ]
+      }
+    },
+    {
       "id": "modbus",
       "label": {
         "ru": "Modbus RTU",
@@ -106,7 +154,8 @@
         "board": [
           "esp32",
           "pico32",
-          "esp32-c3-devkitm-1"
+          "esp32-c3-devkitm-1",
+          "esp32-s3"
         ]
       },
       "conflicts": {},
@@ -168,7 +217,8 @@
           "file": "src/runner/protocol.h",
           "structs": [
             "ScriptCmd",
-            "ScriptStatus"
+            "ScriptStatus",
+            "Vars"
           ]
         }
       },
@@ -198,7 +248,8 @@
       "requires": {
         "board": [
           "esp32",
-          "pico32"
+          "pico32",
+          "esp32-s3"
         ]
       },
       "conflicts": {},
@@ -255,6 +306,44 @@
       "web": {
         "locales": [
           "sd"
+        ]
+      }
+    },
+    {
+      "id": "usb",
+      "label": {
+        "ru": "USB OTG",
+        "en": "USB OTG"
+      },
+      "description": {
+        "ru": "USB device-режимы (CDC, HID, MSC, Vendor, composite).",
+        "en": "USB device modes (CDC, HID, MSC, Vendor, composite)."
+      },
+      "category": "integration",
+      "default": false,
+      "removable": true,
+      "requires": {
+        "board": [
+          "esp32-s3"
+        ]
+      },
+      "conflicts": {},
+      "firmware": {
+        "files": [
+          "src/usb"
+        ],
+        "srcFilter": {
+          "exclude": [
+            "usb/*"
+          ]
+        }
+      },
+      "web": {
+        "servicePages": [
+          "usb"
+        ],
+        "locales": [
+          "usb"
         ]
       }
     }

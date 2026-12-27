@@ -1,15 +1,19 @@
 #include "./serial.h"
 
+#include <stddef.h>
 #include <string.h>
 
 #include "../config/ConfigStore.h"
+#include "../gpio/gpio.h"
 #include "../setup/serialSetup.h"
 #include "../tasks/tasks.h"
+#include "../uart/uartManager.h"
 #include "../utils/log.h"
 #include "../webserver/webserver.h"
 
-SerialPort serialPort = {KEY_SERIALPORT, CMD_GET, 0, 1, 9600, 8, 0, 1, 0, 0, 0, 0, 0, {}, {}};
+SerialPort serialPort = {KEY_SERIALPORT, CMD_GET, 0, 1, 9600, 8, 0, 1, 0, 0, 0, 0, 0, {}, {}, 0};
 
+static UartChannelHandle uartHandle = {false, UART_CLIENT_SERIAL, 0, -1, -1, -1};
 static bool uartStarted = false;
 static uint8_t rxBuffer[SERIAL_BUFFER];
 static uint16_t rxLen = 0;
@@ -43,9 +47,21 @@ static void sanitize() {
   if (serialPort.stopBits != 1 && serialPort.stopBits != 2) serialPort.stopBits = 1;
   serialPort.dataBits = 8;
   if (serialPort.enabled > 1) serialPort.enabled = 1;
+  if (serialPort.channel > 2) serialPort.channel = 0;
   serialPort.flags &= 0x07;
   serialPort.rxLen = 0;
   serialPort.txLen = 0;
+}
+
+static uint8_t pickDefaultChannel() {
+  uint8_t channels[4] = {};
+  const uint8_t count = servicePinsUartChannels(
+      ports, (uint8_t)ports_len, servicePinsCurrentBoard(), channels, 4);
+  if (count == 0) return 0;
+  for (uint8_t i = 0; i < count; i++) {
+    if (channels[i] == 2) return 2;
+  }
+  return channels[0];
 }
 
 static void saveConfig() {
@@ -59,19 +75,32 @@ static void saveConfig() {
 #endif
 }
 
-static void startUart() {
-  if (uartStarted) Serial2.end();
-  // Do not call pinMode() on the UART RX pin after Serial2.begin():
+static bool startUart() {
+  if (uartStarted) {
+    uartManagerStop(uartHandle);
+    uartStarted = false;
+  }
+  if (serialPort.channel == 0 ||
+      !uartManagerFindChannel(serialPort.channel, UART_CLIENT_SERIAL, uartHandle)) {
+    uartHandle.valid = false;
+    serialPort.status = 0;
+    return false;
+  }
+  // Do not call pinMode() on the UART RX pin after begin():
   // it overrides the GPIO matrix route and RX stops working.
-  Serial2.begin(serialPort.baud, serialConfig(), SERIAL_RX_PIN, SERIAL_TX_PIN);
+  if (!uartManagerStart(uartHandle, serialPort.baud, serialConfig())) {
+    serialPort.status = 0;
+    return false;
+  }
   uartStarted = true;
   serialPort.status = 1;
   rxLen = 0;
   lastRxMs = millis();
+  return true;
 }
 
 static void stopUart() {
-  if (uartStarted) Serial2.end();
+  if (uartStarted) uartManagerStop(uartHandle);
   uartStarted = false;
   serialPort.status = 0;
   rxLen = 0;
@@ -105,6 +134,7 @@ void onWsEventSerial(void* arg, uint8_t* data, size_t len, uint32_t clientId, ui
     serialPort.parity = data[9];
     serialPort.stopBits = data[10];
     serialPort.flags = data[11];
+    serialPort.channel = data[offsetof(SerialPort, channel)];
   } else if (command == CMD_WRITE) {
     uint16_t txLen = read16(data + 22);
     if (txLen > sizeof(serialPort.tx)) txLen = sizeof(serialPort.tx);
@@ -126,7 +156,8 @@ static void feedVuespCommand(uint8_t value) {
   if (value == '\r' || value == '\n') {
     if (vuespCandidate && vuespLen > 6) {
       vuespLine[vuespLen] = '\0';
-      handleVuespCommand(vuespLine, Serial2);
+      Print* out = uartManagerPrint(uartHandle);
+      if (out) handleVuespCommand(vuespLine, *out);
     }
     vuespLen = 0;
     vuespCandidate = true;
@@ -144,21 +175,29 @@ static void feedVuespCommand(uint8_t value) {
   if (vuespLen <= 6 && strncmp(vuespLine, "VUESP:", vuespLen) != 0) vuespCandidate = false;
 }
 
+static void setSerialDefaults() {
+  serialPort.key = KEY_SERIALPORT;
+  serialPort.command = CMD_GET;
+  serialPort.status = 0;
+  serialPort.enabled = 1;
+  serialPort.baud = 9600;
+  serialPort.dataBits = 8;
+  serialPort.parity = 0;
+  serialPort.stopBits = 1;
+  serialPort.flags = 0;
+  serialPort.rxCount = 0;
+  serialPort.txCount = 0;
+  serialPort.rxLen = 0;
+  serialPort.txLen = 0;
+  serialPort.channel = 0;
+}
+
 void setupSerial() {
   const TConfigStatus status =
       configStore.read("serial", &serialPort, sizeof(serialPort), CONFIG_SERIAL_VERSION);
   if (status != TConfigStatus::Ok) {
-    serialPort.key = KEY_SERIALPORT;
-    serialPort.command = CMD_GET;
-    serialPort.status = 0;
-    serialPort.enabled = 1;
-    serialPort.baud = 9600;
-    serialPort.dataBits = 8;
-    serialPort.parity = 0;
-    serialPort.stopBits = 1;
-    serialPort.flags = 0;
-    serialPort.rxCount = 0;
-    serialPort.txCount = 0;
+    setSerialDefaults();
+    serialPort.channel = pickDefaultChannel();
   }
   sanitize();
   if (serialPort.enabled) {
@@ -171,8 +210,8 @@ void setupSerial() {
 void loopSerial(uint32_t now) {
   if (uartStarted) {
     uint8_t chunk = 0;
-    while (Serial2.available() > 0 && chunk < 64) {
-      const int value = Serial2.read();
+    while (uartManagerAvailable(uartHandle) > 0 && chunk < 64) {
+      const int value = uartManagerRead(uartHandle);
       if (value < 0) break;
       feedVuespCommand((uint8_t)value);
       if (rxLen < sizeof(rxBuffer)) {
@@ -211,6 +250,7 @@ void loopSerial(uint32_t now) {
       serialPort.parity = 0;
       serialPort.stopBits = 1;
       serialPort.flags = 0;
+      serialPort.channel = pickDefaultChannel();
       sanitize();
       saveConfig();
       startUart();
@@ -218,8 +258,8 @@ void loopSerial(uint32_t now) {
     case CMD_WRITE:
       if (uartStarted && serialPort.txLen > 0) {
         const uint16_t length = serialPort.txLen;
-        Serial2.write(serialPort.tx, length);
-        Serial2.flush();
+        uartManagerWrite(uartHandle, serialPort.tx, length);
+        uartManagerFlush(uartHandle);
         serialPort.txCount += length;
       }
       serialPort.txLen = 0;

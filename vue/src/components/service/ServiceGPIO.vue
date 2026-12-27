@@ -3,11 +3,17 @@ import { computed } from 'vue';
 import { useFetch } from '@vueuse/core';
 
 import { ServiceGPIO } from 'vuesp-components/device';
-import type { IDeviceServiceContext, IDeviceServiceState, IGpioInput } from 'vuesp-components/device';
+import type {
+  IDeviceServiceContext,
+  IDeviceServicePinMap,
+  IDeviceServiceState,
+  IGpioInput,
+} from 'vuesp-components/device';
 
 import { CMD, KEY, PORT } from '@/generated/protocol';
 import { useConnection } from '@/composables/useConnection';
 import { useLocale } from '@/composables/useLocale';
+import { useProjectConfig } from '@/composables/useProjectConfig';
 import { PATH_FS } from '@/utils/const';
 
 const INPUT_COUNT = 6;
@@ -18,6 +24,7 @@ const { main, onSend, onDialog } = useConnection((send) => {
 });
 
 const { $t } = useLocale();
+const { board, pinMap, features } = useProjectConfig();
 
 const inputs = computed<IGpioInput[]>(() =>
   Array.from({ length: INPUT_COUNT }, (_, i) => ({
@@ -41,6 +48,10 @@ const context = computed<IDeviceServiceContext>(() => ({
   enums: { KEY, CMD, PORT },
   send: (key, data) => onSend(KEY[key as keyof typeof KEY], data),
   t: $t,
+  board,
+  pinMap: pinMap as IDeviceServicePinMap | undefined,
+  features,
+  gpioRebootsOnSave: true,
   onDialog,
   onRestore: async (path) => {
     const { data } = await useFetch(`${PATH_FS}?file=${path}`).delete().json();
@@ -50,5 +61,9 @@ const context = computed<IDeviceServiceContext>(() => ({
 </script>
 
 <template>
-  <ServiceGPIO :context="context" :inputs="inputs" :on-input-mode="onInputMode" />
+  <ServiceGPIO
+    :context="context"
+    :inputs="inputs"
+    :on-input-mode="onInputMode"
+  />
 </template>

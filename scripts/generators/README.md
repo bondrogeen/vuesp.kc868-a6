@@ -6,7 +6,8 @@
 
 | Файл | Вход | Выход |
 |---|---|---|
-| `config.mjs` | `vuesp.config.yaml` | `src/generated/vuespConfig.h`, `src/generated/scriptManifest.h`, веб-конфиг, меню, локали |
+| `config.mjs` | `vuesp.config.yaml` | `src/generated/vuespConfig.h`, `src/generated/scriptManifest.h`, `src/generated/scriptEventsText.h`, веб-конфиг, меню, локали |
+| `board-pins.mjs` | `config/boards/*.yaml` | `src/generated/boardPins.h`, `vue/src/generated/boardPins.ts`, `github/docs/boards/pins.md` |
 | `script-manifest.mjs` + `script_manifest_gen.cpp` | `src/generated/scriptManifest.h` | `vue/src/generated/scriptManifest.ts` |
 | `data-schema.mjs` + `data_schema_gen.cpp` | `src/data/DataSchema.h` | `vue/src/generated/scriptData.ts` |
 | `opcodes.mjs` | `src/runner/bytecode/opcodes.yaml` | `src/runner/bytecode/Opcode.h` |
@@ -21,6 +22,7 @@
 ```bash
 cd vue
 npm run config            # config.mjs
+npm run board-pins        # board-pins.mjs
 npm run manifest          # script-manifest.mjs
 npm run data-schema       # data-schema.mjs
 npm run default-scripts   # default-scripts.mjs

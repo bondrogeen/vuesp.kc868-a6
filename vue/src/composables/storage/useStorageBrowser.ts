@@ -1,18 +1,36 @@
 import type { IListItem } from '@/types';
-import type { IStorageBrowser, IStorageFile, TStorageAction } from 'vuesp-components/storage';
+import type { IStorageBrowser, IStorageFile, IStorageFolder, TStorageAction } from 'vuesp-components/storage';
 import type { IStorageAdapter } from '@/types/storage';
 
 import { computed, ref } from 'vue';
 
 import { useConnection } from '@/composables/useConnection';
 import { useLocale } from '@/composables/useLocale';
-import {
-  copyStorage,
-  onStorageReload,
-  reloadStorages,
-  STORAGE_DRAG_MIME,
-  type IStorageDrag,
-} from '@/composables/storage/useStorageTransfer';
+import { copyStorage, onStorageReload, reloadStorages, STORAGE_DRAG_MIME, type IStorageDrag } from '@/composables/storage/useStorageTransfer';
+import { resolveMoveTarget } from '@/composables/storage/paths';
+import { reconcileSelection, selectAllFiles, storageArchiveName, toggleSelection } from '@/utils/storage';
+import { createZip, MAX_ZIP_BYTES } from '@/utils/zip';
+
+interface IMovePlan {
+  file: IStorageFile;
+  from: string;
+  to: string;
+}
+
+// Per-entry local + central directory headers; file names stay short.
+const ZIP_ENTRY_OVERHEAD = 256;
+
+const saveArchive = (data: Uint8Array<ArrayBuffer>, name: string) => {
+  const blob = new Blob([data], { type: 'application/zip' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+};
 
 export const useStorageBrowser = (adapter: IStorageAdapter): IStorageBrowser => {
   const { $t } = useLocale();
@@ -21,14 +39,32 @@ export const useStorageBrowser = (adapter: IStorageAdapter): IStorageBrowser => 
   const path = ref<string[]>([adapter.root]);
   const files = ref<IStorageFile[]>([]);
   const loading = ref(false);
+  const selection = ref<string[]>([]);
 
   let sequence = 0;
+  let isBusy = false;
+
+  const clearSelection = () => {
+    selection.value = [];
+  };
+
+  const selectedFiles = computed(() => files.value.filter((file) => selection.value.includes(file.name)));
+
+  const toggleSelect = (file: IStorageFile, selected?: boolean) => {
+    if (!files.value.some((item) => item.name === file.name)) return;
+    selection.value = toggleSelection(selection.value, file.name, selected);
+  };
+
+  const selectAll = () => {
+    selection.value = selectAllFiles(files.value);
+  };
 
   const reset = () => {
     sequence++;
     path.value = [adapter.root];
     files.value = [];
     loading.value = false;
+    clearSelection();
   };
 
   const load = async () => {
@@ -41,6 +77,9 @@ export const useStorageBrowser = (adapter: IStorageAdapter): IStorageBrowser => 
           if (token === sequence) files.value.push(file);
         },
       });
+      if (token === sequence) {
+        selection.value = reconcileSelection(selection.value, files.value);
+      }
     } finally {
       if (token === sequence) loading.value = false;
     }
@@ -49,13 +88,24 @@ export const useStorageBrowser = (adapter: IStorageAdapter): IStorageBrowser => 
   const navigate = (index: number) => {
     if (path.value.length <= index + 1) return;
     path.value = path.value.slice(0, index + 1);
+    clearSelection();
     void load();
   };
 
   const open = (file: IStorageFile) => {
-    if (!file.isDir) return;
-    path.value.push(file.name);
-    void load();
+    if (file.isDir) {
+      path.value.push(file.name);
+      clearSelection();
+      void load();
+      return;
+    }
+    if (!file.isFile) return;
+    if (!adapter.canUse.value) {
+      const message = adapter.disabledMessage?.value;
+      if (message) onDialog({ value: true, message });
+      return;
+    }
+    window.open(adapter.fileUrl(path.value, file, true), '_blank', 'noopener,noreferrer');
   };
 
   const doFormat = async (fatType?: 16 | 32) => {
@@ -93,8 +143,162 @@ export const useStorageBrowser = (adapter: IStorageAdapter): IStorageBrowser => 
   };
 
   const doRemove = async (file: IStorageFile) => {
-    const ok = await adapter.remove(path.value, file);
-    if (ok) files.value = files.value.filter((item) => item.name !== file.name);
+    const currentPath = [...path.value];
+    const ok = await adapter.remove(currentPath, file);
+    if (ok) {
+      files.value = files.value.filter((item) => item.name !== file.name);
+      selection.value = selection.value.filter((name) => name !== file.name);
+    }
+  };
+
+  const doRemoveMany = async (targets: IStorageFile[], currentPath: string[]) => {
+    if (isBusy) return;
+    isBusy = true;
+    const removed: string[] = [];
+    const failed: string[] = [];
+    try {
+      for (const file of targets) {
+        const ok = await adapter.remove(currentPath, file);
+        if (ok) removed.push(file.name);
+        else failed.push(file.name);
+      }
+    } finally {
+      isBusy = false;
+    }
+
+    if (removed.length) {
+      const removedNames = new Set(removed);
+      files.value = files.value.filter((item) => !removedNames.has(item.name));
+      selection.value = selection.value.filter((name) => !removedNames.has(name));
+      await load();
+    }
+    if (failed.length) {
+      onDialog({
+        value: true,
+        message: $t('storage.removePartialError', { count: failed.length }),
+      });
+    } else {
+      clearSelection();
+    }
+  };
+
+  const removeSelected = () => {
+    const targets = [...selectedFiles.value];
+    if (!targets.length) return;
+    const currentPath = [...path.value];
+    const hasWww = targets.some((file) => adapter.filePath(currentPath, file).includes('www'));
+    const key = hasWww ? 'storage.removeSelectedWww' : 'storage.removeSelectedConfirm';
+    onDialog({
+      value: true,
+      message: $t(key, { count: targets.length }),
+      callback: () => void doRemoveMany(targets, currentPath),
+    });
+  };
+
+  const doMoveMany = async (plans: IMovePlan[], currentPath: string[]) => {
+    if (isBusy) return;
+    isBusy = true;
+    const moved: string[] = [];
+    const failed: string[] = [];
+    try {
+      for (const plan of plans) {
+        const ok = await adapter.move(plan.from, plan.to);
+        if (ok) moved.push(plan.file.name);
+        else failed.push(plan.file.name);
+      }
+    } finally {
+      isBusy = false;
+    }
+
+    if (moved.length) {
+      const movedNames = new Set(moved);
+      files.value = files.value.filter((item) => !movedNames.has(item.name));
+      selection.value = selection.value.filter((name) => !movedNames.has(name));
+      if (path.value.join('/') === currentPath.join('/')) await load();
+    }
+    if (failed.length) {
+      onDialog({
+        value: true,
+        message: $t('storage.movePartialError', { count: failed.length }),
+      });
+    } else {
+      clearSelection();
+    }
+  };
+
+  const moveSelected = (targetPath: string[]) => {
+    const targets = [...selectedFiles.value];
+    if (!targets.length) return;
+    const currentPath = [...path.value];
+
+    const plans: IMovePlan[] = [];
+    for (const file of targets) {
+      const state = resolveMoveTarget([...currentPath, file.name], targetPath, file.isDir);
+      if (state === 'invalid') {
+        onDialog({ value: true, message: $t('storage.moveInvalid') });
+        return;
+      }
+      if (state === 'same') continue;
+      plans.push({
+        file,
+        from: adapter.filePath(currentPath, file),
+        to: `${adapter.dirPath(targetPath)}${file.name}`,
+      });
+    }
+    if (!plans.length) return;
+
+    const label = targetPath.length > 1 ? `/${targetPath.slice(1).join('/')}` : '/';
+    onDialog({
+      value: true,
+      message: $t('storage.moveSelectedConfirm', { count: plans.length, path: label }),
+      callback: () => void doMoveMany(plans, currentPath),
+    });
+  };
+
+  const downloadSelected = async () => {
+    const targets = selectedFiles.value.filter((file) => file.isFile);
+    if (!targets.length) {
+      onDialog({ value: true, message: $t('storage.downloadEmpty') });
+      return;
+    }
+    const total = targets.reduce(
+      (sum, file) => sum + (Number(file.size) || 0) + ZIP_ENTRY_OVERHEAD,
+      0
+    );
+    if (total > MAX_ZIP_BYTES) {
+      onDialog({ value: true, message: $t('storage.downloadTooBig') });
+      return;
+    }
+    if (isBusy) return;
+    isBusy = true;
+
+    const currentPath = [...path.value];
+    try {
+      const entries: { name: string; data: Uint8Array }[] = [];
+      // createZip copies bytes into its own buffer, so fetched views are fine.
+      for (const file of targets) {
+        const response = await fetch(adapter.fileUrl(currentPath, file, true));
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        entries.push({ name: file.name, data: new Uint8Array(await response.arrayBuffer()) });
+      }
+      const archive = createZip(entries);
+      saveArchive(archive, storageArchiveName(currentPath, adapter.source));
+    } catch (error) {
+      console.warn('[storage] failed to download selection', error);
+      onDialog({ value: true, message: $t('storage.downloadError') });
+    } finally {
+      isBusy = false;
+    }
+  };
+
+  const listFolders = async (targetPath: string[]): Promise<IStorageFolder[]> => {
+    if (!adapter.canUse.value) return [];
+    const entries: IStorageFile[] = [];
+    await adapter.load(targetPath, { onFile: (file) => entries.push(file) });
+    return entries
+      .filter((file) => file.isDir)
+      .map((file) => ({ name: file.name, path: [...targetPath, file.name] }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   };
 
   const fileAction = (file: IStorageFile, value: TStorageAction) => {
@@ -124,6 +328,7 @@ export const useStorageBrowser = (adapter: IStorageAdapter): IStorageBrowser => 
 
     const names = new Set(uploaded.map((file) => file.name));
     files.value = [...files.value.filter((file) => !names.has(file.name)), ...uploaded];
+    clearSelection();
   };
 
   const createFolder = async (name: string): Promise<boolean> => {
@@ -188,6 +393,7 @@ export const useStorageBrowser = (adapter: IStorageAdapter): IStorageBrowser => 
         return;
       }
       files.value = files.value.filter((item) => item.name !== drag.name);
+      selection.value = selection.value.filter((name) => name !== drag.name);
       return;
     }
 
@@ -241,6 +447,15 @@ export const useStorageBrowser = (adapter: IStorageAdapter): IStorageBrowser => 
     total: adapter.total,
     mainMenu,
     fileMenu,
+    selection,
+    selectedFiles,
+    toggleSelect,
+    selectAll,
+    clearSelection,
+    downloadSelected,
+    removeSelected,
+    moveSelected,
+    listFolders,
     refresh: load,
     navigate,
     open,

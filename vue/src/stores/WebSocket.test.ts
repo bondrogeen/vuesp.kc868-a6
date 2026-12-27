@@ -80,6 +80,26 @@ test('struct encodes and decodes protocol frames', () => {
   assert.equal((decoded?.object as { id: number }).id, 42);
 });
 
+test('struct encodes and decodes shared script variables', () => {
+  const buffer = struct.set(KEY.VARS, {
+    command: 2,
+    u0: 42,
+    i0: -5,
+    f0: 1.5,
+    s0: 'hello',
+    s1: 'world',
+  });
+  const decoded = struct.get(buffer);
+  assert.equal(decoded?.key, KEY.VARS);
+  const vars = decoded?.object as Record<string, unknown>;
+  assert.equal(vars.command, 2);
+  assert.equal(vars.u0, 42);
+  assert.equal(vars.i0, -5);
+  assert.equal(vars.f0, 1.5);
+  assert.equal(vars.s0, 'hello');
+  assert.equal(vars.s1, 'world');
+});
+
 test('struct rejects truncated and unknown frames', () => {
   // Mirrors the try/catch in WebSocket.onmessage: a web build paired with older
   // firmware must ignore frames it cannot decode instead of crashing.
@@ -164,6 +184,54 @@ test('WebSocketStore.onMessage applies the expected state slice for each key', (
 
   store.onMessage(message(KEY.INFO, { id: 99 }));
   assert.equal(store.main.info.id, 99);
+});
+
+test('WebSocketStore stores I2C frames in main.i2c', () => {
+  const store = useWebSocketStore();
+  store.$reset();
+
+  store.onMessage(
+    message(KEY.I2C, {
+      command: 8,
+      status: 0,
+      address: 0,
+      reg: 0,
+      flags: 0,
+      length: 2,
+      reserved: 0,
+      elapsed: 12,
+      data: [0x18, 0x20],
+    }),
+  );
+
+  assert.equal(store.main.i2c.command, 8);
+  assert.equal(store.main.i2c.status, 0);
+  assert.equal(store.main.i2c.elapsed, 12);
+  assert.deepEqual(store.main.i2c.data.slice(0, store.main.i2c.length), [0x18, 0x20]);
+});
+
+test('WebSocketStore stores KEY.VARS separately from Modbus vars', () => {
+  const store = useWebSocketStore();
+  store.$reset();
+  const modbusVars = store.main.vars;
+
+  store.onMessage(
+    message(KEY.VARS, {
+      command: 0,
+      u0: 42,
+      i0: -5,
+      f0: 1.5,
+      s0: 'ok',
+      s1: 'bye',
+    }),
+  );
+
+  assert.equal(store.main.vars, modbusVars);
+  assert.equal(store.main.scriptVars.u0, 42);
+  assert.equal(store.main.scriptVars.i0, -5);
+  assert.equal(store.main.scriptVars.f0, 1.5);
+  assert.equal(store.main.scriptVars.s0, 'ok');
+  assert.equal(store.main.scriptVars.s1, 'bye');
 });
 
 test('WebSocketStore.onMessage tolerates keys outside the store switch', () => {

@@ -19,6 +19,7 @@ int main() {
     printString(event.args);
     printf(",\"description\":");
     printString(event.description);
+    printf(",\"dynamicArgs\":%s", event.dynamicArgs ? "true" : "false");
     putchar('}');
   }
   printf("],\"functions\":[");

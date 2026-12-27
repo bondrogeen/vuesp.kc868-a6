@@ -5,12 +5,19 @@
 #include "../const/features.h"
 #include "../utils/log.h"
 #if VUESP_SCRIPT
+#include "../generated/scriptEventsText.h"
 #include "../runner/bytecode/BytecodeService.h"
+#endif
+#if VUESP_DISCOVERY
+#include "./PeerRpcHttp.h"
 #endif
 
 #define UDP_PACKETS_PER_LOOP 4
 
 DeviceProtocol protocol;
+TextRpc textRpc;
+RemoteEventPublisher eventPublisher;
+RemoteEventSubscriber eventSubscriber;
 
 Discovery discovery = {
     KEY_DISCOVERY,
@@ -135,6 +142,28 @@ bool udpHandler(uint8_t paramCount, const Value* params, Value& result, void* us
   return true;
 }
 
+static bool subscribeHandler(uint8_t paramCount, const Value* params,
+                             Value& result, void*) {
+  return remoteEventSubscribeScript(eventSubscriber, paramCount, params, result,
+                                    millis());
+}
+
+static bool unsubscribeHandler(uint8_t paramCount, const Value* params,
+                               Value& result, void*) {
+  return remoteEventUnsubscribeScript(eventSubscriber, paramCount, params,
+                                      result);
+}
+
+static uint8_t scriptFunctionId(const char* name) {
+  if (!name) return 0;
+  for (uint8_t i = 0; i < kScriptFunctionCount; i++) {
+    if (kScriptFunctions[i].name && strcmp(kScriptFunctions[i].name, name) == 0) {
+      return kScriptFunctions[i].id;
+    }
+  }
+  return 0;
+}
+
 static bool udpDataHandler(uint8_t paramCount, const Value* params, Value& result, void*) {
   if (paramCount < 1) return false;
 
@@ -204,6 +233,11 @@ static bool udpDataHandler(uint8_t paramCount, const Value* params, Value& resul
 #endif
 
 void setupDiscovery() {
+#if VUESP_SCRIPT
+  if (kScriptEventsPageCount > 0) {
+    textRpc.registerEventsList(kScriptEventsPages, kScriptEventsPageCount);
+  }
+#endif
   if (!settings.discovery) return;
   udp.begin(settings.discoveryPort);
 #if VUESP_SCRIPT
@@ -217,6 +251,8 @@ void setupDiscovery() {
 #endif
 
   protocol.setup(infoFS.id);
+  eventPublisher.reset();
+  eventSubscriber.reset();
 
   protocol.onSend([](const OutgoingPacket& p) {
     return udpSendPacket(p.data, p.length, p.targetAddress);
@@ -227,17 +263,53 @@ void setupDiscovery() {
   });
 
   protocol.onPeerLost([](const PeerInfo& peer) {
+    eventPublisher.removePeer(peer.id);
     sendPeer(peer);
   });
 
-  protocol.onTextReceived([](uint32_t senderId, const String& text) {
+  protocol.onRemoteSubscribe(
+      [](uint32_t senderId, const RemoteSubscribePacket& packet) {
+        eventPublisher.subscribe(senderId, packet.name, packet.nameLen,
+                                 packet.filter, packet.lease, millis());
+      });
+  protocol.onRemoteUnsubscribe(
+      [](uint32_t senderId, const RemoteUnsubscribePacket& packet) {
+        eventPublisher.unsubscribe(senderId, packet.name, packet.nameLen);
+      });
+  protocol.onRemoteEvent(
+      [](uint32_t senderId, const RemoteEventPacket& packet) {
+#if VUESP_SCRIPT
+        char name[REMOTE_EVENT_NAME_MAX + 1];
+        memcpy(name, packet.name, packet.nameLen);
+        name[packet.nameLen] = '\0';
+        int32_t params[MAX_EVENT_PARAMS] = {0};
+        uint8_t count = 0;
+        for (uint8_t i = 0;
+             i < packet.count && i < REMOTE_EVENT_MAX_ARGS &&
+             count < MAX_EVENT_PARAMS;
+             i++) {
+          params[count++] = packet.args[i];
+        }
+        bytecodeService.vm().emitRemoteEvent(senderId, name, count, params);
+#else
+        (void)senderId;
+        (void)packet;
+#endif
+      });
+
+  protocol.onRawText([](uint32_t senderId, const uint8_t* data, size_t len) {
+    if (textRpc.handle(protocol, senderId, data, len)) return;
+#if VUESP_DISCOVERY
+    if (handlePeerRpcText(senderId, data, len)) return;
+#endif
 #if VUESP_LOG_LEVEL >= 2
-    VUESP_LOG(2, "TEXT from 0x%08X: %s\n", senderId, text.c_str());
+    VUESP_LOG(2, "TEXT from 0x%08X: %.*s\n", senderId, (int)len,
+              (const char*)data);
 #else
     (void)senderId;
+    (void)data;
+    (void)len;
 #endif
-    // TODO(bytecode): incoming text execution will be implemented in the new
-    // script engine. Kept for now: the transport and logging stay intact.
   });
 
   protocol.onBinaryReceived([](uint32_t senderId, const uint8_t* data, size_t len) {
@@ -277,6 +349,24 @@ void setupDiscovery() {
 #if VUESP_SCRIPT
   bytecodeService.vm().registerFunction(2, udpHandler);
   bytecodeService.vm().registerFunction(8, udpDataHandler);
+  const uint8_t subscribeId = scriptFunctionId("subscribe");
+  if (subscribeId) {
+    bytecodeService.vm().registerFunction(subscribeId, subscribeHandler);
+  }
+  const uint8_t unsubscribeId = scriptFunctionId("unsubscribe");
+  if (unsubscribeId) {
+    bytecodeService.vm().registerFunction(unsubscribeId, unsubscribeHandler);
+  }
+  bytecodeService.vm().setEventObserver(
+      [](const char* name, uint8_t paramCount, const int32_t* params) {
+        if (!name) return;
+        eventPublisher.publish(
+            name, strlen(name), paramCount, params, millis(),
+            [](uint32_t peerId, const char* eventName, uint8_t nameLen,
+               uint8_t count, const int32_t* args) {
+              protocol.sendEvent(peerId, eventName, nameLen, args, count);
+            });
+      });
 #endif
 }
 
@@ -287,6 +377,9 @@ void commDiscovery() {
 }
 
 void loopDiscovery(uint32_t now) {
+#if VUESP_DISCOVERY
+  loopPeerRpcHttp(now);
+#endif
   if (!settings.discovery) return;
   if (!isConnected) return;
 #if VUESP_SCRIPT
@@ -298,9 +391,19 @@ void loopDiscovery(uint32_t now) {
   udpReceive();
 #endif
   protocol.update();
+  eventPublisher.cleanup(now);
+  eventSubscriber.update(
+      now,
+      [](uint32_t peerId) { return protocol.getPeer(peerId) != nullptr; },
+      [](uint32_t peerId, const char* name, uint8_t nameLen, uint16_t filter,
+         uint8_t lease) {
+        return protocol.sendSubscribe(peerId, lease, filter, name, nameLen);
+      });
 
   if (now - lastTimeDiscovery > settings.discoveryInterval * 1000) {
     lastTimeDiscovery = now;
+    // 8-byte broadcast announce:
+    // [0x07][device id BE][kind=1][httpPort=80 BE].
     protocol.sendAnnounce();
   }
 

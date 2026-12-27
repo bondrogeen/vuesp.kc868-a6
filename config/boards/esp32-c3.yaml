@@ -1,0 +1,147 @@
+# Declarative board pin map for ESP32-C3.
+# Source of truth for web pin filtering and firmware validation.
+# Format: config/boards/README.md. After editing run: cd vue && npm run board-pins
+version: 1
+id: esp32-c3
+name: ESP32-C3
+boards:
+  - esp32-c3-devkitm-1
+note: >-
+  ESP32-C3 (esp32-c3-devkitm-1). GPIO12-17 are SPI flash; GPIO18/19 are USB
+  Serial/JTAG; GPIO20/21 are UART0; GPIO11 (VDD_SPI) is not exposed on common
+  modules. ADC on GPIO0-5; no DAC. GPIO2/8/9 are strapping pins.
+
+i2c:
+  supported: true
+  sda: 8
+  scl: 9
+  frequencies: [100000, 400000]
+  note: >-
+    One hardware I2C controller; default SDA GPIO8 / SCL GPIO9; pins are
+    routable via the GPIO matrix.
+
+uart:
+  - id: 0
+    name: UART0
+    system: true
+    tx: true
+    rx: true
+    txOnly: false
+    note: >-
+      Boot/console UART; default TX GPIO21 / RX GPIO20; remappable via the
+      GPIO matrix.
+  - id: 1
+    name: UART1
+    system: false
+    tx: true
+    rx: true
+    txOnly: false
+    note: 'Remappable via the GPIO matrix; no dedicated default pins.'
+  # ESP32-C3 has exactly two UART controllers.
+
+occupied:
+  - { gpio: 11, reason: unavailable }
+  - { gpio: 12, reason: flash }
+  - { gpio: 13, reason: flash }
+  - { gpio: 14, reason: flash }
+  - { gpio: 15, reason: flash }
+  - { gpio: 16, reason: flash }
+  - { gpio: 17, reason: flash }
+  - { gpio: 18, reason: usb }
+  - { gpio: 19, reason: usb }
+  - { gpio: 20, reason: system-uart }
+  - { gpio: 21, reason: system-uart }
+
+pins:
+  - gpio: 0
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 1
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 2
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Strapping: sampled at reset. ADC1.'
+  - gpio: 3
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 4
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1; default SPI SCK.'
+  - gpio: 5
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2; default SPI MISO.'
+  - gpio: 6
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Default SPI MOSI.'
+  - gpio: 7
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Default SPI SS.'
+  - gpio: 8
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: >-
+      Strapping: sampled at reset. Default I2C SDA; onboard RGB LED on
+      ESP32-C3-DevKitM-1.
+  - gpio: 9
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: >-
+      Strapping/boot button: LOW at reset enters download mode. Default I2C
+      SCL.
+  - gpio: 10
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'General-purpose pin.'
+  - gpio: 11
+    capabilities: []
+    reserved: true
+    reason: unavailable
+    note: 'GPIO11/VDD_SPI is not exposed on common ESP32-C3 modules.'
+  - gpio: 12
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO12-17); not usable.'
+  - gpio: 13
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO12-17); not usable.'
+  - gpio: 14
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO12-17); not usable.'
+  - gpio: 15
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO12-17); not usable.'
+  - gpio: 16
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO12-17); not usable.'
+  - gpio: 17
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO12-17); not usable.'
+  - gpio: 18
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    reserved: true
+    reason: usb
+    note: 'USB Serial/JTAG D- (GPIO18); reserved for USB CDC console/upload.'
+  - gpio: 19
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    reserved: true
+    reason: usb
+    note: 'USB Serial/JTAG D+ (GPIO19); reserved for USB CDC console/upload.'
+  - gpio: 20
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    reserved: true
+    reason: system-uart
+    note: 'UART0 RX (system console); default RX GPIO20.'
+  - gpio: 21
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    reserved: true
+    reason: system-uart
+    note: 'UART0 TX (system console); default TX GPIO21.'

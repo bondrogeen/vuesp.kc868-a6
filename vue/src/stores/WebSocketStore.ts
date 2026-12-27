@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { useWebSocket } from '@/stores/WebSocket';
 import { KEY } from '@/generated/protocol';
-import type { IModbusBank, TKey } from '@/generated/protocol';
+import type { II2c, IModbusBank, IVars, TKey } from '@/generated/protocol';
 import { useAppStore } from './AppStore.ts';
 
 import type { TMessage } from '@/types';
@@ -59,6 +59,19 @@ const initialState = (): IWebSocketStore => ({
       txLen: 0,
       rx: [],
       tx: [],
+      channel: 0,
+    },
+    i2c: {
+      command: 0,
+      status: 0,
+      address: 0,
+      reg: 0,
+      flags: 0,
+      length: 0,
+      reserved: 0,
+      elapsed: 0,
+      data: [],
+      frequencyKhz: 400,
     },
     buffer: { empty: 0, head: 0, tail: 0, count: 0, data: [] },
     event: { command: 0, subCommand: 0, value1: 0, value2: 0, name: '' },
@@ -84,6 +97,7 @@ const initialState = (): IWebSocketStore => ({
       pad: [0, 0],
       value: 0,
       text: '',
+      channel: 0,
     },
     modbusProfile: {
       command: 0,
@@ -110,6 +124,36 @@ const initialState = (): IWebSocketStore => ({
       elapsed: 0,
     },
     vars: {},
+    scriptVars: {
+      command: 0,
+      u0: 0,
+      u1: 0,
+      u2: 0,
+      u3: 0,
+      u4: 0,
+      u5: 0,
+      u6: 0,
+      u7: 0,
+      u8: 0,
+      u9: 0,
+      i0: 0,
+      i1: 0,
+      i2: 0,
+      i3: 0,
+      i4: 0,
+      i5: 0,
+      i6: 0,
+      i7: 0,
+      i8: 0,
+      i9: 0,
+      f0: 0,
+      f1: 0,
+      f2: 0,
+      f3: 0,
+      f4: 0,
+      s0: '',
+      s1: '',
+    },
     bank: {},
     dallas: {},
     discovery: {},
@@ -176,8 +220,14 @@ export const useWebSocketStore = defineStore('webSocketStore', {
     SET_SERIALPORT(value: ISerialPort) {
       this.main.serialport = value;
     },
+    SET_I2C(value: II2c) {
+      this.main.i2c = value;
+    },
     SET_MODBUS(value: IModbus) {
       this.main.modbus = value;
+    },
+    SET_SCRIPTVARS(value: IVars) {
+      this.main.scriptVars = value;
     },
 
     SET_MODBUSBANK(value: IModbusBank) {
@@ -243,8 +293,14 @@ export const useWebSocketStore = defineStore('webSocketStore', {
         case KEY.SERIALPORT:
           this.SET_SERIALPORT(data.object);
           break;
+        case KEY.I2C:
+          this.SET_I2C(data.object);
+          break;
         case KEY.MODBUS:
           this.SET_MODBUS(data.object);
+          break;
+        case KEY.VARS:
+          this.SET_SCRIPTVARS(data.object);
           break;
         case KEY.MODBUSPROFILE:
           this.SET_MODBUSPROFILE(data.object);

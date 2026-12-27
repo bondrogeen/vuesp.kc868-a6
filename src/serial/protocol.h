@@ -26,4 +26,5 @@ struct SerialPort {
   uint16_t txLen;
   uint8_t rx[128];
   uint8_t tx[128];
+  uint8_t channel;  // Selected UART channel (1..2), 0 = not selected/none.
 };

@@ -87,7 +87,9 @@ export const createSdAdapter = (): IStorageAdapter => {
     if (!(await guard())) return false;
 
     const full = `${dirPath(path)}${name}`;
-    const { data } = await useFetch(`${API}/sd/mkdir?path=${encodeURIComponent(full)}`).post().json();
+    const { data } = await useFetch(`${API}/sd/mkdir?path=${encodeURIComponent(full)}`)
+      .post()
+      .json();
     if (!data.value?.state) return false;
 
     await info();
@@ -97,9 +99,7 @@ export const createSdAdapter = (): IStorageAdapter => {
   const move = async (from: string, to: string): Promise<boolean> => {
     if (!(await guard())) return false;
 
-    const { data } = await useFetch(
-      `${API}/sd/rename?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
-    )
+    const { data } = await useFetch(`${API}/sd/rename?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`)
       .post()
       .json();
     if (!data.value?.state) return false;
@@ -147,8 +147,10 @@ export const createSdAdapter = (): IStorageAdapter => {
     ];
   });
 
+  const fileUrl = (path: string[], file: IStorageFile, inline = false) => `${API}/sd?file=${encodeURIComponent(filePath(path, file))}${inline ? '&inline=1' : ''}`;
+
   const download = (path: string[], file: IStorageFile) => {
-    createDownloadLink(`${API}/sd?file=${encodeURIComponent(filePath(path, file))}`, file.name);
+    createDownloadLink(fileUrl(path, file), file.name);
   };
 
   return {
@@ -172,6 +174,7 @@ export const createSdAdapter = (): IStorageAdapter => {
     remove,
     format,
     download,
+    fileUrl,
     confirmRemove: (_path, file) => (file.isDir ? 'storage.deleteDir' : 'sd.delete'),
     init(api: IStorageBrowserApi) {
       const attempt = async (count: number) => {

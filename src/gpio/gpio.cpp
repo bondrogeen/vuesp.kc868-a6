@@ -1,15 +1,96 @@
-#include "./gpio.h"
+#include "./gpioInternal.h"
 
-#include "../config/ConfigStore.h"
-#include "../const/features.h"
 #include "../generated/gpioConfig.h"
 #include "../tasks/tasks.h"
 #include "../utils/log.h"
-#if VUESP_SCRIPT
-#include "../runner/bytecode/BytecodeService.h"
+#include "./servicePins.h"
+#if VUESP_MODBUS
+#include "../generated/modbusMapConfig.h"
 #endif
 
-Port ports[10] = {
+#if defined(ESP8266)
+// Usable pins from config/boards/esp8266.yaml; fixed system pins are listed
+// disabled (mode=PORT_NONE, list=role=channel=owner=0) and cannot be edited.
+Port ports[] = {
+    {KEY_PORT, 4, 0, PORT_INPUT_PULLUP, GPIO_INTERRUPT_CHANGE, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF, GPIO_EVENT_ON},
+    {KEY_PORT, 5, 0, PORT_INPUT_PULLUP, GPIO_INTERRUPT_CHANGE, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF, GPIO_EVENT_ON},
+    {KEY_PORT, 12, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 13, 255, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 14, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 17, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_ON},
+    {KEY_PORT, 0, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 2, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 15, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    // Fixed system pins: UART0 TX, UART0 RX, RTC.
+    {KEY_PORT, 1, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 3, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 16, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+};
+#elif defined(ARDUINO_ESP32C3_DEV)
+// Usable pins from config/boards/esp32-c3.yaml; fixed system pins are listed
+// disabled (mode=PORT_NONE, list=role=channel=owner=0) and cannot be edited.
+Port ports[] = {
+    {KEY_PORT, 0, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
+    {KEY_PORT, 1, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
+    {KEY_PORT, 2, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
+    {KEY_PORT, 3, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
+    {KEY_PORT, 4, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_ON},
+    {KEY_PORT, 5, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 6, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 7, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 8, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 9, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 10, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    // Fixed system pins: USB D-/D+, UART0 RX, UART0 TX.
+    {KEY_PORT, 18, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 19, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 20, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 21, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+};
+#elif defined(ARDUINO_ESP32S3_DEV)
+// Usable pins from config/boards/esp32-s3.yaml; strapping, flash and PSRAM
+// pins are omitted and fixed system pins are listed disabled. No DAC on S3;
+// GPIO21/47 have no ADC either.
+Port ports[] = {
+    {KEY_PORT, 13, 0, PORT_INPUT_PULLUP, GPIO_INTERRUPT_CHANGE, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF, GPIO_EVENT_ON},
+    {KEY_PORT, 14, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 6, 0, PORT_OUTPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 18, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 21, 0, PORT_PWM, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 47, 0, PORT_ONEWIRE, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 1, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 2, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 4, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 5, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 0, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 3, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 7, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 8, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 9, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 10, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 11, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 12, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 15, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 16, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 17, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 38, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 39, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 40, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 41, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 42, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 45, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 46, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 48, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    // Fixed system pins: USB D-/D+, UART0 TX, UART0 RX.
+    {KEY_PORT, 19, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 20, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 43, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 44, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+};
+#elif defined(ESP32)
+// Usable pins from config/boards/esp32.yaml; fixed system pins are listed
+// disabled (mode=PORT_NONE, list=role=channel=owner=0) and cannot be edited.
+Port ports[] = {
     {KEY_PORT, 13, 0, PORT_INPUT_PULLUP, GPIO_INTERRUPT_CHANGE, PORT_INPUT_PULLUP, GPIO_DISABLED_ON},
     {KEY_PORT, 12, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
     {KEY_PORT, 25, 0, PORT_DAC, GPIO_INTERRUPT_OFF, PORT_DAC, GPIO_DISABLED_OFF},
@@ -20,54 +101,294 @@ Port ports[10] = {
     {KEY_PORT, 35, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_OFF},
     {KEY_PORT, 36, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_OFF},
     {KEY_PORT, 39, 0, PORT_ADC, GPIO_INTERRUPT_OFF, PORT_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 0, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 2, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 4, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 5, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 14, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 15, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 16, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 17, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 18, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 19, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 20, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 21, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 22, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 23, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC_AND_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 27, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_ALL_NOT_DAC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 37, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_INPUT | PORT_ADC, GPIO_DISABLED_OFF},
+    {KEY_PORT, 38, 0, PORT_INPUT, GPIO_INTERRUPT_OFF, PORT_INPUT | PORT_ADC, GPIO_DISABLED_OFF},
+    // Fixed system pins: UART0 TX, UART0 RX.
+    {KEY_PORT, 1, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
+    {KEY_PORT, 3, 0, PORT_NONE, GPIO_INTERRUPT_OFF, 0, GPIO_DISABLED_ON},
 };
+#endif
 
-struct OneWireBus {
-  OneWire* wire;
-  uint8_t gpio;
-};
-
-OneWireBus oneWireBuses[MAX_ONEWIRE_BUSES];
-uint8_t oneWireCount = 0;
-uint16_t dallasCount = 0;
 Fade fade;
 
-// Future OneWire expansion: keep temperature in ds(), but add a driver
-// registry by family code for other devices (DS2438 humidity, DS2408/DS2413
-// PIO, DS2450 ADC). Planned API: ow(id, field) / owSet(id, field, value).
-// See DOCS.md and the OneWire discussion in the workspace.
+static_assert(sizeof(ports) / sizeof(ports[0]) == PORTS_MAX && PORTS_MAX <= 64,
+              "GPIO table must match runtime storage and interrupt masks");
+int ports_len = PORTS_MAX;
 
-int ports_len = sizeof(ports) / sizeof(ports[0]);
+// Pending configuration: CMD.CHANGE edits this draft instead of the active
+// table; hardware is reconfigured only after CMD.SAVE persists it and the
+// scheduled reboot. rebootAfterSave is set on a successful durable write.
+static Port draft[PORTS_MAX];
+static uint64_t edited = 0;
+static bool rebootAfterSave = false;
 
-static constexpr size_t PORTS_MAX = sizeof(ports) / sizeof(ports[0]);
+// Sends the pending draft for edited pins or the active port otherwise. When
+// the draft mode/role still matches the hardware, the live value is copied in
+// and button gesture fields are mirrored (or cleared for non-buttons) so
+// background updates do not clobber or contradict pending edits.
+void sendPortState(uint8_t i) {
+  if (edited & (UINT64_C(1) << i)) {
+    if (draft[i].mode == ports[i].mode && draft[i].role == ports[i].role) {
+      draft[i].value = ports[i].value;
+      if (draft[i].isButton) {
+        draft[i].isPressed = ports[i].isPressed;
+        draft[i].count = ports[i].count;
+        draft[i].pressStart = ports[i].pressStart;
+        draft[i].valueOld = ports[i].valueOld;
+      } else {
+        draft[i].isPressed = 0;
+        draft[i].count = 0;
+        draft[i].pressStart = 0;
+        draft[i].valueOld = 0;
+      }
+    }
+    wsSendAll((uint8_t*)&draft[i], sizeof(draft[i]));
+  } else {
+    wsSendAll((uint8_t*)&ports[i], sizeof(ports[i]));
+  }
+}
 
-struct PortsBlob {
-  uint8_t count;
-  Port ports[PORTS_MAX];
-} __attribute__((packed));
-
-static PortsBlob portsBlob;
-
-static void sanitizePort(Port& port) {
+void sanitizePort(uint8_t i) {
+  Port& port = ports[i];
   port.command = 0;
   port.isPressed = 0;
   port.count = 0;
-  port.empty = 0;
   port.valueOld = 0;
   port.pressStart = 0;
+  clearPortRuntimeState(i);
 }
 
-volatile uint8_t btnStatus = 0;
-uint8_t timeDebounce = 0;
-uint32_t debounce = 0;
+void normalizeFixedPort(uint8_t i) {
+  Port& port = ports[i];
+  sanitizePort(i);
+  port.value = 0;
+  port.mode = PORT_NONE;
+  port.interrupt = GPIO_INTERRUPT_OFF;
+  port.list = 0;
+  port.disabled = GPIO_DISABLED_ON;
+  port.isButton = 0;
+  const BoardInfo* board = servicePinsCurrentBoard();
+  if (servicePinsPinIsFixedI2c(board, port.gpio)) {
+    if (servicePinsPinSupportsRole(board, port.gpio, PORT_ROLE_I2C_SDA)) {
+      port.role = PORT_ROLE_I2C_SDA;
+      port.owner = PORT_OWNER_I2C;
+    } else if (servicePinsPinSupportsRole(board, port.gpio, PORT_ROLE_I2C_SCL)) {
+      port.role = PORT_ROLE_I2C_SCL;
+      port.owner = PORT_OWNER_I2C;
+    } else {
+      port.role = PORT_ROLE_GPIO;
+      port.owner = PORT_OWNER_FREE;
+    }
+    port.channel = PORT_CHANNEL_I2C;
+    return;
+  }
+  port.role = PORT_ROLE_GPIO;
+  port.channel = 0;
+  port.owner = PORT_OWNER_FREE;
+}
+
+static int findPortIndex(uint8_t gpio) {
+  for (int i = 0; i < ports_len; i++) {
+    if (ports[i].gpio == gpio) return i;
+  }
+  return -1;
+}
+
+Port* findPortByGpio(uint8_t gpio) {
+  const int i = findPortIndex(gpio);
+  return i < 0 ? nullptr : &ports[i];
+}
+
+bool isFixedGpio(uint8_t gpio) {
+  return servicePinsPinIsFixed(servicePinsCurrentBoard(), gpio);
+}
+
+static bool setPortService(uint8_t gpio, uint8_t role, uint8_t channel, uint8_t owner,
+                           bool force) {
+  Port* portPtr = findPortByGpio(gpio);
+  if (!portPtr) return false;
+  if (isFixedGpio(gpio)) {
+    const BoardInfo* board = servicePinsCurrentBoard();
+    if (!force || !servicePinsPinIsFixedI2c(board, gpio) ||
+        (role != PORT_ROLE_I2C_SDA && role != PORT_ROLE_I2C_SCL) ||
+        !servicePinsPinSupportsRole(board, gpio, role)) {
+      return false;
+    }
+  }
+  if (!force && servicePinIsService(*portPtr)) return false;
+  portPtr->role = role;
+  portPtr->channel = channel;
+  portPtr->owner = owner;
+  servicePinNormalize(*portPtr);
+  return true;
+}
+
+static bool uartChannelFree(uint8_t channel) {
+  for (int i = 0; i < ports_len; i++) {
+    const Port& p = ports[i];
+    if (!servicePinIsService(p)) continue;
+    if (p.channel == channel) return false;
+  }
+  return true;
+}
+
+#if VUESP_I2C
+static void clearI2cRoles(uint8_t keepSda, uint8_t keepScl) {
+  for (int i = 0; i < ports_len; i++) {
+    Port& p = ports[i];
+    if (p.gpio == keepSda || p.gpio == keepScl) continue;
+    if (p.role != PORT_ROLE_I2C_SDA && p.role != PORT_ROLE_I2C_SCL) continue;
+    p.role = PORT_ROLE_GPIO;
+    p.channel = 0;
+    p.owner = PORT_OWNER_FREE;
+    if (p.mode == PORT_NONE) p.mode = PORT_INPUT;
+    p.disabled = GPIO_DISABLED_OFF;
+  }
+}
+
+static bool assignDefaultI2c(uint8_t sda, uint8_t scl, bool force = false) {
+  const BoardInfo* board = servicePinsCurrentBoard();
+  if (!board || !board->i2cSupported) return false;
+  if (sda == scl) return false;
+  if (!servicePinsPinSupportsRole(board, sda, PORT_ROLE_I2C_SDA)) return false;
+  if (!servicePinsPinSupportsRole(board, scl, PORT_ROLE_I2C_SCL)) return false;
+  Port* sdaPort = findPortByGpio(sda);
+  Port* sclPort = findPortByGpio(scl);
+  if (!sdaPort || !sclPort) return false;
+  if (!force && (servicePinIsService(*sdaPort) || servicePinIsService(*sclPort))) {
+    return false;
+  }
+  clearI2cRoles(sda, scl);
+  if (!setPortService(sda, PORT_ROLE_I2C_SDA, PORT_CHANNEL_I2C, PORT_OWNER_I2C, true)) {
+    return false;
+  }
+  if (!setPortService(scl, PORT_ROLE_I2C_SCL, PORT_CHANNEL_I2C, PORT_OWNER_I2C, true)) {
+    return false;
+  }
+  return true;
+}
+#endif
+
+static bool assignDefaultUart(uint8_t channel, uint8_t rxPin, uint8_t txPin,
+                              int8_t dePin) {
+  const BoardInfo* board = servicePinsCurrentBoard();
+  if (!board) return false;
+  if (rxPin == txPin) return false;
+  if (dePin >= 0 && (dePin == rxPin || dePin == txPin)) return false;
+  if (!servicePinsPinSupportsRole(board, rxPin, PORT_ROLE_UART_RX)) return false;
+  if (!servicePinsPinSupportsRole(board, txPin, PORT_ROLE_UART_TX)) return false;
+  if (dePin >= 0 && !servicePinsPinSupportsRole(board, (uint8_t)dePin, PORT_ROLE_UART_DE)) {
+    return false;
+  }
+
+  const BoardUart* uart = nullptr;
+  for (uint8_t i = 0; i < board->uartCount; i++) {
+    if (board->uarts[i].id == channel) {
+      uart = &board->uarts[i];
+      break;
+    }
+  }
+  if (!uart || uart->system || uart->txOnly || !uart->rx || !uart->tx) return false;
+
+  Port* rxPort = findPortByGpio(rxPin);
+  Port* txPort = findPortByGpio(txPin);
+  Port* dePort = dePin >= 0 ? findPortByGpio((uint8_t)dePin) : nullptr;
+  if (!rxPort || !txPort) return false;
+  if (dePin >= 0 && !dePort) return false;
+  if (servicePinIsService(*rxPort) || servicePinIsService(*txPort) ||
+      (dePort && servicePinIsService(*dePort))) {
+    return false;
+  }
+  if (!uartChannelFree(channel)) return false;
+
+  setPortService(rxPin, PORT_ROLE_UART_RX, channel, PORT_OWNER_FREE, true);
+  setPortService(txPin, PORT_ROLE_UART_TX, channel, PORT_OWNER_FREE, true);
+  if (dePort) setPortService((uint8_t)dePin, PORT_ROLE_UART_DE, channel, PORT_OWNER_FREE, true);
+  return true;
+}
+
+static void markUsbBridgePins() {
+#if VUESP_USB
+  setPortService(VUESP_USB_UART_RX, PORT_ROLE_UART_RX, 1, PORT_OWNER_USB_BRIDGE, true);
+  setPortService(VUESP_USB_UART_TX, PORT_ROLE_UART_TX, 1, PORT_OWNER_USB_BRIDGE, true);
+  setPortService(VUESP_USB_UART_EN, PORT_ROLE_GPIO, 1, PORT_OWNER_USB_BRIDGE, true);
+  setPortService(VUESP_USB_UART_BOOT, PORT_ROLE_GPIO, 1, PORT_OWNER_USB_BRIDGE, true);
+#endif
+}
+
+#if VUESP_MODBUS
+static bool assignModbusUart(uint8_t rxPin, uint8_t txPin, int8_t dePin) {
+  const BoardInfo* board = servicePinsCurrentBoard();
+  if (!board) return false;
+  if (assignDefaultUart(1, rxPin, txPin, dePin)) return true;
+  for (uint8_t i = 0; i < board->uartCount; i++) {
+    const BoardUart& uart = board->uarts[i];
+    if (uart.id == 0 || uart.id == 1 || uart.system || uart.txOnly || !uart.rx ||
+        !uart.tx) {
+      continue;
+    }
+    if (assignDefaultUart(uart.id, rxPin, txPin, dePin)) return true;
+  }
+  return false;
+}
+#endif
+
+static void applyDefaultServicePins() {
+#if VUESP_SERIAL && defined(SERIAL_RX_PIN) && defined(SERIAL_TX_PIN)
+  assignDefaultUart(2, SERIAL_RX_PIN, SERIAL_TX_PIN, -1);
+#endif
+#if VUESP_MODBUS
+  const uint8_t rxPin = MODBUS_MAP_DEFAULT_RX;
+  const uint8_t txPin = MODBUS_MAP_DEFAULT_TX;
+  const int8_t dePin = (int8_t)MODBUS_MAP_DEFAULT_DE;
+  if (!assignModbusUart(rxPin, txPin, dePin)) {
+#if VUESP_LOG_LEVEL >= 1
+    VUESP_LOG(1, "[ports] modbus uart not assigned (rx %u, tx %u, de %d)\n",
+              (unsigned)rxPin, (unsigned)txPin, (int)dePin);
+#endif
+  }
+#endif
+#if VUESP_I2C
+  // KC868-A6 board I2C: PCF8574 inputs/outputs (0x22/0x24) and DS3231 RTC.
+  assignDefaultI2c(4, 15);
+#endif
+}
+
+void gpioReservePin(uint8_t gpio) {
+  for (int i = 0; i < ports_len; i++) {
+    if (ports[i].gpio != gpio) continue;
+    const uint8_t mode = ports[i].mode;
+    const uint8_t interrupt = ports[i].interrupt;
+    if ((mode == PORT_INPUT || mode == PORT_INPUT_PULLUP) && interrupt != GPIO_INTERRUPT_OFF) {
+      detachInterrupt(digitalPinToInterrupt(gpio));
+    }
+    sanitizePort(i);
+    ports[i].mode = PORT_NONE;
+    ports[i].disabled = GPIO_DISABLED_ON;
+    ports[i].interrupt = GPIO_INTERRUPT_OFF;
+    ports[i].isButton = 0;
+    return;
+  }
+}
+
 uint32_t lastLoopInterrupt = 0;
-uint32_t lastTimeGPIO = 0;
 uint32_t lastTimeADC = 0;
 uint32_t isADC = 0;
-
-void ICACHE_RAM_ATTR btnIsr() {
-  btnStatus = 1;
-}
 
 uint8_t pinModeOf(uint8_t mode) {
   switch (mode) {
@@ -82,26 +403,28 @@ uint8_t pinModeOf(uint8_t mode) {
   }
 }
 
+bool isInputMode(const Port& port) {
+  return port.mode == PORT_INPUT || port.mode == PORT_INPUT_PULLUP;
+}
+
+bool isInterruptInput(const Port& port) {
+  return isInputMode(port) && port.interrupt != GPIO_INTERRUPT_OFF;
+}
+
 void initGPIO() {
-  for (uint8_t i = 0; i < oneWireCount; i++) {
-    delete oneWireBuses[i].wire;
-    oneWireBuses[i].wire = nullptr;
-  }
-  oneWireCount = 0;
-  dallasCount = 0;
+  clearOneWireBuses();
+  gpioInterruptReset();
+  edited = 0;
 
   for (uint8_t i = 0; i < ports_len; i++) {
+    if (servicePinIsService(ports[i]) || isFixedGpio(ports[i].gpio)) continue;
     if (ports[i].mode == PORT_NONE) continue;
     if (ports[i].mode == PORT_ONEWIRE) {
-      if (oneWireCount >= MAX_ONEWIRE_BUSES) {
+      if (!addOneWireBus(ports[i].gpio)) {
 #if VUESP_LOG_LEVEL >= 1
         VUESP_LOG(1, "[onewire] too many buses, skip gpio %u\n", (unsigned)ports[i].gpio);
 #endif
-        continue;
       }
-      oneWireBuses[oneWireCount].wire = new OneWire(ports[i].gpio);
-      oneWireBuses[oneWireCount].gpio = ports[i].gpio;
-      oneWireCount++;
       continue;
     }
     if (ports[i].mode == PORT_PWM) {
@@ -112,24 +435,35 @@ void initGPIO() {
       ports[i].value = analogRead(ports[i].gpio);
       isADC = 1;
     } else if (ports[i].mode == PORT_DAC) {
+#if defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV) && !defined(ARDUINO_ESP32S3_DEV)
       dacWrite(ports[i].gpio, ports[i].value);
+#endif
     } else {
-      pinMode(ports[i].gpio, pinModeOf(ports[i].mode));
-      if (ports[i].mode == PORT_OUTPUT || ports[i].mode == PORT_OUTPUT_OPEN_DRAIN) digitalWrite(ports[i].gpio, ports[i].value);
-
-      ports[i].value = digitalRead(ports[i].gpio);
-      ports[i].valueOld = ports[i].value;
-      if ((ports[i].mode == PORT_INPUT || ports[i].mode == PORT_INPUT_PULLUP) && ports[i].interrupt) {
-        attachInterrupt(digitalPinToInterrupt(ports[i].gpio), btnIsr, ports[i].interrupt);
+      if (isInputMode(ports[i]) && ports[i].isButton) {
+        ports[i].interrupt = GPIO_INTERRUPT_CHANGE;
+      }
+      if (isInterruptInput(ports[i])) {
+        setupInterruptInput(i);
+      } else {
+        pinMode(ports[i].gpio, pinModeOf(ports[i].mode));
+        if (ports[i].mode == PORT_OUTPUT || ports[i].mode == PORT_OUTPUT_OPEN_DRAIN) {
+          digitalWrite(ports[i].gpio, ports[i].value);
+        }
+        ports[i].value = digitalRead(ports[i].gpio);
+        ports[i].valueOld = ports[i].value;
       }
     }
   }
 }
 
+bool usesChangeInterrupt(const Port& input) {
+  return isInputMode(input) && input.interrupt == GPIO_INTERRUPT_CHANGE;
+}
+
 void getAll() {
   for (int i = 0; i < ports_len; i++) {
-    if (ports[i].mode == PORT_NONE) {
-      wsSendAll((uint8_t*)&ports[i], sizeof(ports[i]));
+    if (isFixedGpio(ports[i].gpio) || ports[i].mode == PORT_NONE || usesChangeInterrupt(ports[i])) {
+      sendPortState(i);
       continue;
     }
     if (ports[i].mode == PORT_PWM || ports[i].mode == PORT_ONEWIRE || ports[i].mode == PORT_DAC) {
@@ -138,7 +472,7 @@ void getAll() {
     } else {
       ports[i].value = digitalRead(ports[i].gpio);
     }
-    wsSendAll((uint8_t*)&ports[i], sizeof(ports[i]));
+    sendPortState(i);
   }
 }
 
@@ -146,51 +480,104 @@ void getADC() {
   for (int i = 0; i < ports_len; i++) {
     if (ports[i].mode == PORT_ADC) {
       ports[i].value = analogRead(ports[i].gpio);
-      wsSendAll((uint8_t*)&ports[i], sizeof(ports[i]));
+      sendPortState(i);
     }
   }
 }
 
 void updatePort() {
   for (int i = 0; i < ports_len; i++) {
-    if (ports[i].gpio == port.gpio) {
-      ports[i] = port;
+    if (ports[i].gpio != port.gpio) continue;
+    Port& target = ports[i];
+    if (isFixedGpio(target.gpio)) {
+      sendPortState(i);
+      return;
     }
+    // First touch: the draft starts as a copy of the active port, then the
+    // request patches its config fields. Nothing is applied to hardware —
+    // the change takes effect after CMD.SAVE persists it and the reboot.
+    if (!(edited & (UINT64_C(1) << i))) {
+      draft[i] = ports[i];
+      edited |= UINT64_C(1) << i;
+    }
+    Port& d = draft[i];
+    const bool wasService = servicePinIsService(d);
+    // Safe default on mode/role changes: a pending output must not carry a
+    // stale level (e.g. pulled-up input or ADC count) onto the pin.
+    if (d.mode != port.mode || d.role != port.role) d.value = 0;
+    d.role = port.role;
+    d.channel = port.channel;
+    d.owner = port.owner;
+    d.mode = port.mode;
+    d.interrupt = port.interrupt;
+    d.isButton = port.isButton;
+    d.debounce = port.debounce;
+    if (d.gpio == GPIO_BOARD_IRQ_PIN) d.debounce = 0;
+    d.disabled = port.disabled;
+    if (servicePinIsService(d)) {
+      servicePinNormalize(d);
+    } else if (wasService) {
+      if (d.mode == PORT_NONE) d.mode = PORT_INPUT;
+      d.disabled = 0;
+    }
+    if (!usesChangeInterrupt(d)) d.isButton = 0;
+    sendPortState(i);
+    return;
   }
   wsSendAll((uint8_t*)&port, sizeof(port));
 }
 
 void updatePort(uint8_t gpio, uint16_t value) {
-  for (int i = 0; i < ports_len; i++) {
-    if (ports[i].gpio == gpio) {
-      ports[i].value = value;
-      port = ports[i];
-    }
+  const int i = findPortIndex(gpio);
+  if (i < 0) return;
+  if (servicePinIsService(ports[i]) || isFixedGpio(gpio)) return;
+  ports[i].value = value;
+  sendPortState((uint8_t)i);
+}
+
+// Writes a level to the pin according to its mode; inputs, ADC and OneWire
+// pins are never written. Returns false for modes with no writable output.
+static bool writePortValue(uint8_t gpio, uint16_t value, uint8_t mode) {
+  switch (mode) {
+    case PORT_PWM:
+      analogWrite(gpio, value);
+      return true;
+    case PORT_OUTPUT:
+    case PORT_OUTPUT_OPEN_DRAIN:
+      digitalWrite(gpio, value);
+      return true;
+    case PORT_DAC:
+#if defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV) && !defined(ARDUINO_ESP32S3_DEV)
+      dacWrite(gpio, value);
+#endif
+      return true;
+    default:
+      return false;
   }
-  wsSendAll((uint8_t*)&port, sizeof(port));
 }
 
 void setValue(uint8_t gpio, uint16_t value, uint8_t mode) {
-  if (mode == PORT_PWM) {
-    analogWrite(gpio, value);
-  } else {
-    if (!(mode == PORT_INPUT || mode == PORT_INPUT_PULLUP)) digitalWrite(gpio, value);
-  }
+  Port* target = findPortByGpio(gpio);
+  if (!target || servicePinIsService(*target) || isFixedGpio(gpio)) return;
+  writePortValue(gpio, value, mode);
 }
 
 void setValue(uint8_t gpio, uint16_t value) {
-  for (int i = 0; i < ports_len; i++) {
-    if (ports[i].gpio == gpio) {
-      setValue(gpio, value, ports[i].mode);
-      break;
-    }
-  }
+  Port* target = findPortByGpio(gpio);
+  if (!target || servicePinIsService(*target) || isFixedGpio(gpio)) return;
+  writePortValue(gpio, value, target->mode);
 }
 
 uint16_t getValue(uint8_t gpio, uint16_t& value) {
   for (int i = 0; i < ports_len; i++) {
     if (ports[i].gpio == gpio) {
-      value = ports[i].value;
+      if (servicePinIsService(ports[i]) || isFixedGpio(gpio)) return false;
+      if (isInterruptInput(ports[i]) && ports[i].interrupt != GPIO_INTERRUPT_CHANGE) {
+        // One-sided edges are delivered as events; report the actual level.
+        value = digitalRead(ports[i].gpio);
+      } else {
+        value = ports[i].value;
+      }
       return true;
     }
   }
@@ -198,197 +585,49 @@ uint16_t getValue(uint8_t gpio, uint16_t& value) {
 }
 
 void setValueUpdate() {
-  setValue(port.gpio, port.value, port.mode);
-  if (port.mode == PORT_PWM || port.mode == PORT_ONEWIRE) {
-  } else if (port.mode == PORT_ADC) {
-    port.value = analogRead(port.gpio);
-  } else if (port.mode == PORT_DAC) {
-    dacWrite(port.gpio, port.value);
-  } else {
-    port.value = digitalRead(port.gpio);
-  }
-  updatePort();
-}
-
-void loopInterrupt(uint32_t now) {
-  for (int i = 0; i < ports_len; i++) {
-    if (!(ports[i].mode == PORT_INPUT || ports[i].mode == PORT_INPUT_PULLUP) && !ports[i].interrupt) continue;
-    uint32_t time = now - ports[i].pressStart;
-    if (time > REPEAT_START_TIME) {
-      if (ports[i].isPressed && ports[i].count == 1) {
-        if (ports[i].isButton) {
-          deviceGPIO(&ports[i], EVENT_REPEAT);
-#if VUESP_SCRIPT
-          bytecodeService.vm().emitEvent("btn_r", 2, (int)ports[i].gpio, (int)ports[i].value);
-#endif
-        }
-      } else {
-        ports[i].count = 0;
-      }
-    }
-    if (time > LONG_PRESS_TIME && time < REPEAT_START_TIME) {
-      if (!ports[i].isPressed && ports[i].count == 1) {
-        if (ports[i].isButton) {
-          deviceGPIO(&ports[i], EVENT_LONG_PRESS);
-#if VUESP_SCRIPT
-          bytecodeService.vm().emitEvent("btn_l", 2, (int)ports[i].gpio, (int)ports[i].value);
-#endif
-        }
-        ports[i].count = 0;
-      }
-    }
-    if (time > CLICK_WINDOW) {
-      if (!ports[i].isPressed && ports[i].count) {
-        if (ports[i].isButton) {
-          deviceGPIO(&ports[i], EVENT_CLICK);
-#if VUESP_SCRIPT
-          bytecodeService.vm().emitEvent("btn_c", 3, (int)ports[i].gpio, (int)ports[i].value,
-                                         (int)ports[i].count);
-#endif
-        }
-        ports[i].count = 0;
-      }
-    }
-  }
-}
-
-void checkInterrupt(uint32_t now) {
-  for (int i = 0; i < ports_len; i++) {
-    if (!(ports[i].mode == PORT_INPUT || ports[i].mode == PORT_INPUT_PULLUP) && !ports[i].interrupt) continue;
-
-    port = ports[i];
-    port.value = digitalRead(port.gpio);
-    if (ports[i].interrupt == GPIO_INTERRUPT_CHANGE && ports[i].value != port.value) {
-      ports[i].isPressed = ports[i].valueOld != port.value;
-      if (ports[i].isPressed) {
-        ports[i].count++;
-        ports[i].pressStart = now;
-      }
-      ports[i].value = port.value;
-#if VUESP_SCRIPT
-      bytecodeService.vm().emitEvent("btn", 2, (int)ports[i].gpio, (int)ports[i].value);
-#endif
-      deviceGPIO(&ports[i], EVENT_NONE);
-    }
-    wsSendAll((uint8_t*)&ports[i], sizeof(ports[i]));
-  }
-}
-
-static float readTemperature(OneWire* wire, const uint8_t address[8]) {
-  if (!wire || !wire->reset()) return -127.0f;
-
-  wire->select(address);
-  wire->write(0xBE);
-  uint8_t data[9];
-  for (uint8_t i = 0; i < sizeof(data); i++) {
-    data[i] = (uint8_t)wire->read();
-  }
-  if (OneWire::crc8(data, 8) != data[8]) return -127.0f;
-
-  const int16_t raw = (int16_t)((uint16_t)data[0] | ((uint16_t)data[1] << 8));
-
-  wire->reset();
-  wire->select(address);
-  wire->write(0x44, 1);
-
-  // DS18S20 reports 0.5 C steps; DS18B20/DS1822/DS1825 use 1/16 C.
-  if (address[0] == 0x10) return (float)raw * 0.5f;
-  return (float)raw / 16.0f;
-}
-
-void findDallas() {
-  if (oneWireCount == 0) {
-    dallasCount = 0;
+  const int i = findPortIndex(port.gpio);
+  if (i < 0 || isFixedGpio(port.gpio) || servicePinIsService(port)) {
+    if (i >= 0) sendPortState((uint8_t)i);
     return;
   }
-
-  uint16_t index = 0;
-  Dallas packet = {KEY_DALLAS};
-  for (uint8_t bus = 0; bus < oneWireCount; bus++) {
-    OneWire* wire = oneWireBuses[bus].wire;
-    if (!wire) continue;
-    while (wire->search(packet.address) == 1) {
-      packet.index = index > 255 ? 255 : (uint8_t)index;
-      packet.gpio = oneWireBuses[bus].gpio;
-      packet.temp = readTemperature(wire, packet.address);
-      wsSendAll((uint8_t*)&packet, sizeof(packet));
-      index++;
+  Port* target = &ports[i];
+  if ((edited & (UINT64_C(1) << i)) &&
+      (draft[i].mode != target->mode || draft[i].role != target->role)) {
+    // Edited mode/role differs from what runs on hardware: only stage the
+    // proposed value for output-capable nonservice drafts; applied after
+    // save + reboot.
+    if (!servicePinIsService(draft[i]) &&
+        (draft[i].mode == PORT_OUTPUT || draft[i].mode == PORT_OUTPUT_OPEN_DRAIN ||
+         draft[i].mode == PORT_PWM || draft[i].mode == PORT_DAC)) {
+      draft[i].value = port.value;
     }
+    sendPortState((uint8_t)i);
+    return;
   }
-  dallasCount = index;
-}
-
-static int8_t hexNibble(uint8_t value) {
-  if (value >= '0' && value <= '9') return (int8_t)(value - '0');
-  if (value >= 'a' && value <= 'f') return (int8_t)(value - 'a' + 10);
-  if (value >= 'A' && value <= 'F') return (int8_t)(value - 'A' + 10);
-  return -1;
-}
-
-static bool parseDallasAddress(const uint8_t* text, uint8_t len, uint8_t out[8]) {
-  if (!text || len != 16) return false;
-  for (uint8_t i = 0; i < 8; i++) {
-    const int8_t hi = hexNibble(text[i * 2]);
-    const int8_t lo = hexNibble(text[i * 2 + 1]);
-    if (hi < 0 || lo < 0) return false;
-    out[i] = (uint8_t)((hi << 4) | lo);
+  if (servicePinIsService(*target)) {
+    sendPortState((uint8_t)i);
+    return;
   }
-  return true;
-}
-
-static float readDallasByAddress(const uint8_t address[8]) {
-  for (uint8_t bus = 0; bus < oneWireCount; bus++) {
-    const float value = readTemperature(oneWireBuses[bus].wire, address);
-    if (value != -127.0f) return value;
+  writePortValue(target->gpio, port.value, target->mode);
+  // Value-only request: update the stored level for writable/readable modes,
+  // never overwrite interrupt input state or mode/config fields.
+  switch (target->mode) {
+    case PORT_ADC:
+      target->value = analogRead(target->gpio);
+      break;
+    case PORT_PWM:
+    case PORT_DAC:
+      target->value = port.value;
+      break;
+    case PORT_OUTPUT:
+    case PORT_OUTPUT_OPEN_DRAIN:
+      target->value = digitalRead(target->gpio);
+      break;
+    default:
+      break;
   }
-  return -127.0f;
+  sendPortState(i);
 }
-
-static float readDallasByIndex(uint16_t target) {
-  uint16_t index = 0;
-  for (uint8_t bus = 0; bus < oneWireCount; bus++) {
-    OneWire* wire = oneWireBuses[bus].wire;
-    if (!wire) continue;
-    uint8_t address[8];
-    while (wire->search(address) == 1) {
-      if (index == target) {
-        const float value = readTemperature(wire, address);
-        wire->reset_search();
-        return value;
-      }
-      index++;
-    }
-  }
-  return -127.0f;
-}
-
-#if VUESP_SCRIPT
-bool dsHandler(uint8_t paramCount, const Value* params, Value& result, void*) {
-  float value = -127.0f;
-  if (paramCount >= 1) {
-    if (params[0].type == VAL_STRING) {
-      uint8_t address[8];
-      if (parseDallasAddress((const uint8_t*)params[0].stringVal.data,
-                             params[0].stringVal.len, address)) {
-        value = readDallasByAddress(address);
-      }
-    } else if (params[0].type == VAL_UINT) {
-      value = readDallasByIndex((uint16_t)params[0].uintVal);
-    } else if (params[0].type == VAL_INT && params[0].intVal >= 0) {
-      value = readDallasByIndex((uint16_t)params[0].intVal);
-    }
-  }
-  result.type = VAL_FLOAT;
-  result.floatVal = value;
-  return true;
-}
-
-bool dsCountHandler(uint8_t, const Value*, Value& result, void*) {
-  result.type = VAL_UINT;
-  result.uintVal = dallasCount;
-  return true;
-}
-#endif
 
 void stateChangeProvider(uint8_t gpio, uint16_t value) {
   updatePort(gpio, value);
@@ -398,9 +637,11 @@ bool portProvider(uint8_t gpio, uint8_t action, uint16_t& value) {
   switch (action) {
     case PORT_READ:
       return getValue(gpio, value);
-    case PORT_WRITE:
-      setValue(gpio, value);
-      return true;
+    case PORT_WRITE: {
+      Port* target = findPortByGpio(gpio);
+      if (!target || servicePinIsService(*target) || isFixedGpio(gpio)) return false;
+      return writePortValue(gpio, value, target->mode);
+    }
   }
   return false;
 }
@@ -436,6 +677,7 @@ static void applyPinOverrides() {
     const PinOverride& override = kPinOverrides[i];
     for (int j = 0; j < ports_len; j++) {
       if (ports[j].gpio != override.gpio) continue;
+      if (isFixedGpio(ports[j].gpio)) break;
       ports[j].mode = override.mode;
       ports[j].interrupt = override.interrupt;
       ports[j].disabled = override.disabled;
@@ -448,79 +690,105 @@ static void applyPinOverrides() {
 
 void setupFirstGPIO() {
   applyPinOverrides();
-  const TConfigStatus status =
-      configStore.read("ports", &portsBlob, sizeof(portsBlob), CONFIG_PORTS_VERSION);
-  if (status == TConfigStatus::Ok && portsBlob.count <= PORTS_MAX) {
-    for (uint8_t i = 0; i < portsBlob.count; i++) {
-      Port saved = portsBlob.ports[i];
-      sanitizePort(saved);
+  for (int i = 0; i < ports_len; i++) {
+    ports[i].debounce = (ports[i].gpio == GPIO_BOARD_IRQ_PIN) ? 0 : 1;
+  }
+  TConfigStatus status = TConfigStatus::NotFound;
+  const bool savedApplied = loadSavedPorts(status);
+  const bool applyDefaults = !savedApplied;
+  if (applyDefaults) {
+#if VUESP_LOG_LEVEL >= 1
+    if (status != TConfigStatus::NotFound) {
+      VUESP_LOG(1, "[config] ports read: %d\n", (int)status);
+    }
+#endif
+  }
 
-      for (int j = 0; j < ports_len; j++) {
-        if (ports[j].gpio == saved.gpio) {
-          ports[j] = saved;
-          break;
-        }
-      }
+  markUsbBridgePins();
+  if (applyDefaults) applyDefaultServicePins();
+
+  for (int i = 0; i < ports_len; i++) {
+    if (isFixedGpio(ports[i].gpio)) {
+      normalizeFixedPort(i);
+    } else if (servicePinIsService(ports[i])) {
+      servicePinNormalize(ports[i]);
     }
   }
+
+  const char* error = nullptr;
+  if (!servicePinsValidate(ports, (uint8_t)ports_len, servicePinsCurrentBoard(), &error)) {
 #if VUESP_LOG_LEVEL >= 1
-  else if (status != TConfigStatus::NotFound) {
-    VUESP_LOG(1, "[config] ports read: %d\n", (int)status);
-  }
+    VUESP_LOG(1, "[ports] invalid config: %s\n", error ? error : "unknown");
 #endif
+  }
   initGPIO();
 }
 
-void loopGPIO(uint32_t now) {
-  fade.loop();
-
-  if (btnStatus == 1) {
-    btnStatus = 2;
-    debounce = now;
-  }
-  if (btnStatus == 2 && now - debounce > timeDebounce) {
-    btnStatus = 0;
-    checkInterrupt(now);
-  }
-
-  if (now - lastLoopInterrupt > REPEAT_INTERVAL) {
-    lastLoopInterrupt = now;
-    loopInterrupt(now);
-  }
-
-  if (now - lastTimeGPIO > 10000) {
-    lastTimeGPIO = now;
-    if (oneWireCount) {
-      findDallas();
-    }
-  }
-
-  if (isADC && now - lastTimeADC > 5000) {
-    lastTimeADC = now;
-    getADC();
-  }
-
-  if (tasks[KEY_PORT]) {
-    if (port.command == CMD_SAVE) {
-      portsBlob.count = (uint8_t)ports_len;
-      for (int i = 0; i < ports_len; i++) {
-        portsBlob.ports[i] = ports[i];
-        sanitizePort(portsBlob.ports[i]);
+static void handlePortCommand() {
+  if (port.command == CMD_SAVE) {
+    // Unedited entries mirror the active table; edited ones keep the pending
+    // config but refresh the live value while the mode is unchanged.
+    for (int i = 0; i < ports_len; i++) {
+      if (!(edited & (UINT64_C(1) << i))) {
+        draft[i] = ports[i];
+      } else if (draft[i].mode == ports[i].mode) {
+        draft[i].value = ports[i].value;
       }
-      const TConfigStatus status =
-          configStore.write("ports", &portsBlob, 1 + (size_t)ports_len * sizeof(Port),
-                            CONFIG_PORTS_VERSION);
+      if (!isFixedGpio(draft[i].gpio) && servicePinIsService(draft[i])) {
+        servicePinNormalize(draft[i]);
+      }
+    }
+    const char* error = nullptr;
+    if (!servicePinsValidate(draft, (uint8_t)ports_len, servicePinsCurrentBoard(),
+                             &error)) {
+#if VUESP_LOG_LEVEL >= 1
+      VUESP_LOG(1, "[ports] save rejected: %s\n", error ? error : "unknown");
+#endif
+    } else {
+      const TConfigStatus status = savePorts(draft);
+      if (status == TConfigStatus::Ok) {
+        rebootAfterSave = true;
+      }
 #if VUESP_LOG_LEVEL >= 1
       if (status != TConfigStatus::Ok) {
         VUESP_LOG(1, "[config] ports write: %d\n", (int)status);
       }
 #endif
     }
-    if (port.command == CMD_SET) setValueUpdate();
+  }
+  if (port.command == CMD_SET) setValueUpdate();
+  if (port.command == CMD_GET_ALL) getAll();
+  if (port.command == CMD_CHANGE) updatePort();
+  port.command = 0;
+  tasks[KEY_PORT] = 0;
+}
 
-    if (port.command == CMD_GET_ALL) getAll();
-    if (port.command == CMD_CHANGE) updatePort();
-    port.command = 0;
-    tasks[KEY_PORT] = 0;
-  };
+static void processADC(uint32_t now) {
+  if (isADC && now - lastTimeADC > 5000) {
+    lastTimeADC = now;
+    getADC();
+  }
+}
+
+void loopGPIO(uint32_t now) {
+  // Reboot once the saved config is durably flushed (main.cpp retries the
+  // flush); rejected saves never reach this point.
+  if (rebootAfterSave && !configStore.dirty()) {
+    tasks[KEY_REBOOT] = true;
+    rebootAfterSave = false;
+  }
+
+  fade.loop(now);
+  processInterrupts(now);
+
+  if (now - lastLoopInterrupt > REPEAT_INTERVAL) {
+    lastLoopInterrupt = now;
+    loopInterrupt(now);
+  }
+
+  flushDirtyPorts(now);
+  processDallas(now);
+  processADC(now);
+
+  if (tasks[KEY_PORT]) handlePortCommand();
 }

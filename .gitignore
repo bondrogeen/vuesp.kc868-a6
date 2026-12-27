@@ -2,9 +2,7 @@
 .vscode
 */node_modules
 /build
-.env
-.env.local
-.env.*.local
+.env*
 
 # IDE
 *.swp
@@ -28,9 +26,13 @@ dist/
 
 # Local agent instructions
 /AGENTS.md
+/.opencode/
+openspec/
 
 # Build artifacts that must not be committed
 *.tsbuildinfo
+src/tests/test_*
+!src/tests/test_*.cpp
 src/tests/test_runner
 src/tests/test_bytecode
 src/tests/test_bytecode_pack
@@ -38,6 +40,9 @@ src/tests/test_data
 src/tests/test_bytecode_json
 src/tests/test_modbus
 src/tests/test_config_format
+src/tests/test_i2c
+src/tests/test_service_pins
+src/tests/test_discovery
 
 # OS
 .DS_Store
@@ -55,8 +60,6 @@ yarn-error.log*
 
 # Local-only files
 /mklittlefs
-.opencode/
-openspec/
 vue/.env.screen
 
 # Accidental LK build chunks

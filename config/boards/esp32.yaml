@@ -1,0 +1,219 @@
+# Declarative board pin map for ESP32 and ESP32-PICO-D4 (pico32).
+# Source of truth for web pin filtering and firmware validation.
+# Format: config/boards/README.md. After editing run: cd vue && npm run board-pins
+version: 1
+id: esp32
+name: ESP32
+boards:
+  - esp32
+  - pico32
+note: >-
+  ESP32 and ESP32-PICO-D4 (pico32). GPIO6-11 are SPI flash; GPIO24 and
+  GPIO28-31 are not valid GPIOs. GPIO34-39 are input-only. ADC2 pins cannot be
+  used while Wi-Fi is active. UART0/1/2 are available; DAC is on GPIO25/26.
+
+i2c:
+  supported: true
+  sda: 4
+  scl: 15
+  frequencies: [100000, 400000]
+  note: >-
+    Two hardware I2C controllers; KC868-A6 uses fixed SDA GPIO4 / SCL GPIO15
+    for the PCF8574 expanders and RTC.
+
+uart:
+  - id: 0
+    name: UART0
+    system: true
+    tx: true
+    rx: true
+    txOnly: false
+    note: >-
+      Boot/console UART; default TX GPIO1 / RX GPIO3; remappable via the GPIO
+      matrix.
+  - id: 1
+    name: UART1
+    system: false
+    tx: true
+    rx: true
+    txOnly: false
+    note: >-
+      Default TX GPIO10 / RX GPIO9 are flash pins; remap via the GPIO matrix.
+  - id: 2
+    name: UART2
+    system: false
+    tx: true
+    rx: true
+    txOnly: false
+    note: 'Default TX GPIO17 / RX GPIO16; remappable via the GPIO matrix.'
+
+occupied:
+  - { gpio: 1, reason: system-uart }
+  - { gpio: 3, reason: system-uart }
+  - { gpio: 4, reason: board-i2c }
+  - { gpio: 6, reason: flash }
+  - { gpio: 7, reason: flash }
+  - { gpio: 8, reason: flash }
+  - { gpio: 9, reason: flash }
+  - { gpio: 10, reason: flash }
+  - { gpio: 11, reason: flash }
+  - { gpio: 15, reason: board-i2c }
+  - { gpio: 24, reason: unavailable }
+  - { gpio: 28, reason: unavailable }
+  - { gpio: 29, reason: unavailable }
+  - { gpio: 30, reason: unavailable }
+  - { gpio: 31, reason: unavailable }
+
+pins:
+  - gpio: 0
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Strapping: boot mode. ADC2 unavailable while Wi-Fi is active.'
+  - gpio: 1
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    reserved: true
+    reason: system-uart
+    note: 'UART0 TX (boot console).'
+  - gpio: 2
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Strapping: must be HIGH at reset. ADC2 unavailable while Wi-Fi is active.'
+  - gpio: 3
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    reserved: true
+    reason: system-uart
+    note: 'UART0 RX (boot console).'
+  - gpio: 4
+    capabilities: [input, output, bidirectional, i2c_sda]
+    reserved: true
+    reason: board-i2c
+    note: 'Fixed I2C SDA (PCF8574 inputs/outputs and RTC); cannot be reassigned.'
+  - gpio: 5
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Strapping: sampled at reset. ADC2 unavailable while Wi-Fi is active.'
+  - gpio: 6
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO6-11); not usable.'
+  - gpio: 7
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO6-11); not usable.'
+  - gpio: 8
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO6-11); not usable.'
+  - gpio: 9
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO6-11); UART1 default RX (remap via GPIO matrix).'
+  - gpio: 10
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO6-11); UART1 default TX (remap via GPIO matrix).'
+  - gpio: 11
+    capabilities: []
+    reserved: true
+    reason: flash
+    note: 'SPI flash (GPIO6-11); not usable.'
+  - gpio: 12
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: >-
+      Strapping (MTDI): flash voltage selection; must be LOW at reset. ADC2
+      unavailable while Wi-Fi is active.
+  - gpio: 13
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2 unavailable while Wi-Fi is active.'
+  - gpio: 14
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2 unavailable while Wi-Fi is active.'
+  - gpio: 15
+    capabilities: [input, output, bidirectional, i2c_scl]
+    reserved: true
+    reason: board-i2c
+    note: 'Fixed I2C SCL (PCF8574 inputs/outputs and RTC); cannot be reassigned.'
+  - gpio: 16
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'UART2 default RX; may be used by PSRAM on WROVER modules.'
+  - gpio: 17
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'UART2 default TX; may be used by PSRAM on WROVER modules.'
+  - gpio: 18
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'VSPI SCK (common default).'
+  - gpio: 19
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'VSPI MISO (common default).'
+  - gpio: 20
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Valid on ESP32-PICO-D4; not exposed on common ESP32-WROOM-32 modules.'
+  - gpio: 21
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Default I2C SDA.'
+  - gpio: 22
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'Default I2C SCL.'
+  - gpio: 23
+    capabilities: [input, output, bidirectional, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'VSPI MOSI (common default).'
+  - gpio: 24
+    capabilities: []
+    reserved: true
+    reason: unavailable
+    note: 'Not a valid GPIO on ESP32.'
+  - gpio: 25
+    capabilities: [input, output, bidirectional, adc, dac, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2 / DAC1; ADC2 unavailable while Wi-Fi is active.'
+  - gpio: 26
+    capabilities: [input, output, bidirectional, adc, dac, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2 / DAC2; ADC2 unavailable while Wi-Fi is active.'
+  - gpio: 27
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC2 unavailable while Wi-Fi is active.'
+  - gpio: 28
+    capabilities: []
+    reserved: true
+    reason: unavailable
+    note: 'Not a valid GPIO on ESP32.'
+  - gpio: 29
+    capabilities: []
+    reserved: true
+    reason: unavailable
+    note: 'Not a valid GPIO on ESP32.'
+  - gpio: 30
+    capabilities: []
+    reserved: true
+    reason: unavailable
+    note: 'Not a valid GPIO on ESP32.'
+  - gpio: 31
+    capabilities: []
+    reserved: true
+    reason: unavailable
+    note: 'Not a valid GPIO on ESP32.'
+  - gpio: 32
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 33
+    capabilities: [input, output, bidirectional, adc, pwm, onewire, interrupt, uart_rx, uart_tx, i2c_sda, i2c_scl]
+    note: 'ADC1.'
+  - gpio: 34
+    capabilities: [input, adc, interrupt, uart_rx]
+    note: 'Input-only: no output, no internal pull-up/pull-down; ADC1.'
+  - gpio: 35
+    capabilities: [input, adc, interrupt, uart_rx]
+    note: 'Input-only: no output, no internal pull-up/pull-down; ADC1.'
+  - gpio: 36
+    capabilities: [input, adc, interrupt, uart_rx]
+    note: 'Input-only: no output, no internal pull-up/pull-down; ADC1.'
+  - gpio: 37
+    capabilities: [input, adc, interrupt, uart_rx]
+    note: 'Input-only: no output, no internal pull-up/pull-down; ADC1.'
+  - gpio: 38
+    capabilities: [input, adc, interrupt, uart_rx]
+    note: 'Input-only: no output, no internal pull-up/pull-down; ADC1.'
+  - gpio: 39
+    capabilities: [input, adc, interrupt, uart_rx]
+    note: 'Input-only: no output, no internal pull-up/pull-down; ADC1.'

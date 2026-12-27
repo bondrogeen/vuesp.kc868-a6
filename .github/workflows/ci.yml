@@ -39,6 +39,9 @@ jobs:
       - name: Config check
         run: npm run config:check
 
+      - name: Board pins check
+        run: npm run board-pins:check
+
       - name: Script manifest check
         run: npm run manifest:check
 

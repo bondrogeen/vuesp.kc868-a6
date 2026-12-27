@@ -69,6 +69,10 @@ extern ModbusProfile modbusProfile;
 
 void modbusAppendCrc(uint8_t* data, size_t len);
 bool modbusTransmit(const uint8_t* data, size_t len);
+bool modbusUartReady();
+int modbusUartAvailable();
+int modbusUartRead();
+void modbusUartDrain();
 void modbusRequestSend();
 
 // Events (script-guarded; no-op without the script module).

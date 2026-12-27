@@ -1,0 +1,30 @@
+[
+  {
+    "label": "usbType",
+    "type": "func",
+    "insert": "usbType(${0})",
+    "detail": "usbType(text:string) => ok:number",
+    "description": "Type text via USB HID keyboard."
+  },
+  {
+    "label": "usbKey",
+    "type": "func",
+    "insert": "usbKey(${0}, ${1})",
+    "detail": "usbKey(code:number, modifier?:number) => ok:number<br>modifier: 1=Ctrl, 2=Shift, 4=Alt, 8=GUI",
+    "description": "Send a raw USB HID keycode."
+  },
+  {
+    "label": "usbMouseMove",
+    "type": "func",
+    "insert": "usbMouseMove(${0}, ${1})",
+    "detail": "usbMouseMove(dx:number, dy:number) => ok:number",
+    "description": "Move the USB HID mouse."
+  },
+  {
+    "label": "usbMouseClick",
+    "type": "func",
+    "insert": "usbMouseClick(${0})",
+    "detail": "usbMouseClick(button?:number) => ok:number<br>0=left, 1=right, 2=middle",
+    "description": "Click a USB HID mouse button."
+  }
+]

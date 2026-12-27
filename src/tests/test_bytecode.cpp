@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../discovery/RemoteEvents.h"
 #include "../runner/bytecode/BytecodeFormat.h"
 #include "../runner/bytecode/BytecodeVM.h"
 #include "../runner/bytecode/BytecodeVerifier.h"
@@ -13,6 +14,7 @@ using namespace vuesp::bytecode;
 static const FunctionSpec kFunctions[] = {
     {1, "fade", 3, 3, VALUE_INT},
     {2, "udp", 1, 2, VALUE_INT},
+    {3, "subscribe", 2, 3, VALUE_INT},
 };
 
 static const EventSpec kEvents[] = {
@@ -20,6 +22,8 @@ static const EventSpec kEvents[] = {
     {2, "btn_c", 3},
     {3, "btn_l", 2},
     {4, "btn_r", 2},
+    {10, "udp", 3},
+    {30, "remote", 0, "", "remote event from peer", true},
 };
 
 static const Capabilities kCaps = {
@@ -33,9 +37,9 @@ static const Capabilities kCaps = {
     300,
     3000,
     kFunctions,
-    2,
+    3,
     kEvents,
-    4,
+    6,
 };
 
 static void fixCrc(uint8_t* data, uint16_t size) {
@@ -53,6 +57,100 @@ static void expect(bool condition, const char* message) {
     printf("FAIL: %s\n", message);
     failures++;
   }
+}
+
+struct HandlerBuildSpec {
+  uint8_t eventId;
+  const char* name;
+  const uint8_t* code;
+  uint8_t codeLength;
+  uint32_t peerId;
+};
+
+// Builds a minimal VBC2 container with a HALT main entry and one handler per
+// spec. Handler name constants use ConstantTag::NAME.
+static uint16_t buildHandlerContainer(uint8_t* out, size_t capacity,
+                                      const HandlerBuildSpec* handlers,
+                                      uint8_t handlerCount) {
+  uint8_t constants[256];
+  uint16_t constantsSize = 0;
+  for (uint8_t i = 0; i < handlerCount; i++) {
+    const uint16_t nameLen = (uint16_t)strlen(handlers[i].name);
+    if (constantsSize + 3u + nameLen > sizeof(constants)) return 0;
+    constants[constantsSize++] = (uint8_t)ConstantTag::NAME;
+    writeU16(constants + constantsSize, nameLen);
+    constantsSize = (uint16_t)(constantsSize + 2);
+    memcpy(constants + constantsSize, handlers[i].name, nameLen);
+    constantsSize = (uint16_t)(constantsSize + nameLen);
+  }
+
+  uint8_t code[512];
+  code[0] = (uint8_t)Opcode::HALT;
+  uint16_t codeLength = 1;
+  uint16_t entries[16];
+  uint16_t ends[16];
+  if (handlerCount > sizeof(entries) / sizeof(entries[0])) return 0;
+  for (uint8_t i = 0; i < handlerCount; i++) {
+    if (codeLength + handlers[i].codeLength > sizeof(code)) return 0;
+    entries[i] = codeLength;
+    memcpy(code + codeLength, handlers[i].code, handlers[i].codeLength);
+    codeLength = (uint16_t)(codeLength + handlers[i].codeLength);
+    ends[i] = codeLength;
+  }
+
+  const uint16_t total = (uint16_t)(kHeaderSize + constantsSize + codeLength +
+                                    handlerCount * kHandlerSize);
+  if (!out || total > capacity) return 0;
+  memset(out, 0, total);
+  memcpy(out, "VBC1", 4);
+  out[4] = kVersion;
+  out[5] = 0;
+  writeU16(out + 6, kHeaderSize);
+  writeU16(out + 8, codeLength);
+  writeU16(out + 10, handlerCount);
+  writeU16(out + 12, 0);
+  writeU16(out + 14, handlerCount);
+  writeU16(out + 16, 0);
+  writeU16(out + 18, 1);
+  writeU32(out + 20, 0);
+
+  uint16_t offset = kHeaderSize;
+  memcpy(out + offset, constants, constantsSize);
+  offset = (uint16_t)(offset + constantsSize);
+  memcpy(out + offset, code, codeLength);
+  offset = (uint16_t)(offset + codeLength);
+  for (uint8_t i = 0; i < handlerCount; i++) {
+    out[offset++] = handlers[i].eventId;
+    writeU16(out + offset, i);
+    offset = (uint16_t)(offset + 2);
+    writeU16(out + offset, entries[i]);
+    offset = (uint16_t)(offset + 2);
+    writeU16(out + offset, ends[i]);
+    offset = (uint16_t)(offset + 2);
+    writeU32(out + offset, handlers[i].peerId);
+    offset = (uint16_t)(offset + 4);
+  }
+  writeU32(out + 24, crc32Container(out, total));
+  return total;
+}
+
+static bool verifySingleHandler(uint8_t eventId, const char* name,
+                                const uint8_t* code, uint8_t codeLength,
+                                const Capabilities& caps,
+                                VerifyError* outError = nullptr,
+                                uint32_t peerId = 0) {
+  uint8_t container[256];
+  HandlerBuildSpec spec = {eventId, name, code, codeLength, peerId};
+  const uint16_t size =
+      buildHandlerContainer(container, sizeof(container), &spec, 1);
+  if (size == 0) return false;
+  ContainerView view;
+  ParseError parseError;
+  if (!parseContainer(container, size, view, parseError)) return false;
+  VerifyResult verify;
+  const bool ok = verifyContainer(view, caps, verify);
+  if (outError) *outError = verify.error;
+  return ok;
 }
 
 static void testFixturesParseAndVerify() {
@@ -615,6 +713,329 @@ static void testVmMissingCallee() {
   expect(vm.lastError() == VmError::NO_SCRIPT, "missing callee error");
 }
 
+static void testVmEventObserver() {
+  BytecodeVM vm;
+  setupVm(vm);
+  resetVmState();
+
+  struct Observed {
+    int calls;
+    char name[16];
+    uint8_t count;
+    int32_t params[4];
+  } observed = {};
+
+  vm.setEventObserver([&observed](const char* name, uint8_t count,
+                                  const int32_t* params) {
+    observed.calls++;
+    memset(observed.name, 0, sizeof(observed.name));
+    if (name) strncpy(observed.name, name, sizeof(observed.name) - 1);
+    observed.count = count;
+    memset(observed.params, 0, sizeof(observed.params));
+    for (uint8_t i = 0; i < count && i < 4; i++) {
+      observed.params[i] = params[i];
+    }
+  });
+
+  // No script handler: observer still sees the named emission.
+  expect(!vm.emitEvent("btn", 2, 4, 1),
+         "emit without handler returns no started handler");
+  expect(observed.calls == 1 && strcmp(observed.name, "btn") == 0 &&
+             observed.count == 2 && observed.params[0] == 4 &&
+             observed.params[1] == 1,
+         "observer publishes event without local handler");
+
+  expect(!vm.emitEvent("nope", 0), "unknown event name rejected");
+  expect(observed.calls == 1, "unknown event name not observed");
+
+  // Local handler still runs alongside the observer.
+  const fixtures::Vector* fixture = findFixture("two_events");
+  expect(fixture != nullptr, "two_events fixture for observer");
+  if ((!fixture) || !vm.loadScript(1, fixture->data, fixture->size)) {
+    return;
+  }
+  vm.runScript(1);
+  for (uint8_t i = 0; i < 8; i++) vm.update(stub_millis);
+  observed.calls = 0;
+  expect(vm.emitEvent("btn", 2, 4, 1), "event with local handler starts");
+  for (uint8_t i = 0; i < 8; i++) vm.update(stub_millis);
+  expect(observed.calls == 1 && strcmp(observed.name, "btn") == 0 &&
+             observed.params[0] == 4,
+         "observer runs together with local handler");
+  expect(g_ports[13] == 4, "local handler still runs with observer");
+}
+
+static void testVmObserverPublisherExclusion() {
+  BytecodeVM vm;
+  setupVm(vm);
+  resetVmState();
+  stub_millis = 1000;
+
+  RemoteEventPublisher publisher;
+  expect(publisher.subscribe(0x11111111, "btn", 3, REMOTE_EVENT_FILTER_ANY,
+                             30, 1000),
+         "publisher subscribes btn");
+  expect(publisher.subscribe(0x11111111, "udp", 3, REMOTE_EVENT_FILTER_ANY,
+                             30, 1000),
+         "publisher subscribes udp");
+  expect(publisher.subscribe(0x11111111, "remote", 6,
+                             REMOTE_EVENT_FILTER_ANY, 30, 1000),
+         "publisher subscribes remote");
+
+  int delivered = 0;
+  char deliveredName[16] = {};
+  vm.setEventObserver([&](const char* name, uint8_t count,
+                          const int32_t* params) {
+    if (!name) return;
+    publisher.publish(
+        name, strlen(name), count, params, stub_millis,
+        [&](uint32_t, const char* eventName, uint8_t nameLen, uint8_t,
+            const int32_t*) {
+          delivered++;
+          memset(deliveredName, 0, sizeof(deliveredName));
+          memcpy(deliveredName, eventName,
+                 nameLen <= sizeof(deliveredName) - 1
+                     ? nameLen
+                     : sizeof(deliveredName) - 1);
+        });
+  });
+
+  vm.emitEvent("udp", 3, 1, 2, 3);
+  vm.emitEvent("remote", 0);
+  expect(delivered == 0, "udp and remote are not published");
+
+  vm.emitEvent("btn", 2, 4, 1);
+  expect(delivered == 1 && strcmp(deliveredName, "btn") == 0,
+         "normal event publishes through observer");
+}
+
+static void testVerifierRemoteEvents() {
+  const uint8_t ret[] = {(uint8_t)Opcode::RETURN};
+  const uint32_t peer = 0x11223344u;
+  VerifyError error = VerifyError::NONE;
+
+  expect(verifySingleHandler(30, "port_c", ret, 1, kCaps, nullptr, peer),
+         "valid remote event name verifies");
+  expect(verifySingleHandler(30, "a1-b", ret, 1, kCaps, nullptr, peer),
+         "remote name with digits and dash verifies");
+  expect(verifySingleHandler(30, "abcdefghijklmnop", ret, 1, kCaps, nullptr, peer),
+         "16-byte remote name verifies");
+  expect(verifySingleHandler(30, "port_c", ret, 1, kCaps, nullptr, 1),
+         "minimum remote peer id verifies");
+  expect(verifySingleHandler(30, "port_c", ret, 1, kCaps, nullptr, 0xFFFFFFFEu),
+         "maximum remote peer id verifies");
+
+  expect(!verifySingleHandler(30, "port_c", ret, 1, kCaps, &error, 0) &&
+             error == VerifyError::EVENT,
+         "remote handler peer 0 rejected");
+  expect(!verifySingleHandler(30, "port_c", ret, 1, kCaps, &error, 0xFFFFFFFFu) &&
+             error == VerifyError::EVENT,
+         "remote handler broadcast peer rejected");
+
+  expect(!verifySingleHandler(30, "", ret, 1, kCaps, &error, peer) &&
+             error == VerifyError::EVENT,
+         "empty remote name rejected");
+  expect(!verifySingleHandler(30, "Port", ret, 1, kCaps, nullptr, peer),
+         "uppercase remote name rejected");
+  expect(!verifySingleHandler(30, "1btn", ret, 1, kCaps, nullptr, peer),
+         "leading digit remote name rejected");
+  expect(!verifySingleHandler(30, "btn.c", ret, 1, kCaps, nullptr, peer),
+         "disallowed char in remote name rejected");
+  expect(!verifySingleHandler(30, "abcdefghijklmnopq", ret, 1, kCaps, nullptr, peer),
+         "oversized remote name rejected");
+
+  Capabilities noRemote = kCaps;
+  noRemote.eventCount = 5;
+  expect(!verifySingleHandler(30, "btn", ret, 1, noRemote, &error, peer) &&
+             error == VerifyError::EVENT,
+         "missing remote capability rejected");
+
+  // Local events keep the previous checks and require peerId == 0.
+  expect(verifySingleHandler(1, "Btn", ret, 1, kCaps),
+         "local handler name checks unchanged");
+  expect(!verifySingleHandler(1, "btn", ret, 1, kCaps, &error, peer) &&
+             error == VerifyError::EVENT,
+         "local handler with remote peer rejected");
+  expect(!verifySingleHandler(99, "btn", ret, 1, kCaps, &error) &&
+             error == VerifyError::EVENT,
+         "unknown local event still rejected");
+}
+
+static void testVersion1Rejected() {
+  uint8_t copy[fixtures::kAll[0].size];
+  memcpy(copy, fixtures::kAll[0].data, fixtures::kAll[0].size);
+  copy[4] = 1;
+  ContainerView view;
+  ParseError error;
+  expect(!parseContainer(copy, fixtures::kAll[0].size, view, error),
+         "VBC1 container rejected");
+  expect(error == ParseError::VERSION, "VBC1 container reports unsupported version");
+}
+
+static void testVmRemoteEvents() {
+  const uint32_t kPeerA = 0x11223344u;
+  const uint32_t kPeerB = 0x55667788u;
+  const uint8_t localBtnCode[] = {
+      (uint8_t)Opcode::LOAD_VAR, 0x60,
+      (uint8_t)Opcode::STORE_VAR, 0x09,
+      (uint8_t)Opcode::RETURN,
+  };
+  const uint8_t remoteBtnACode[] = {
+      (uint8_t)Opcode::LOAD_VAR, 0x60,
+      (uint8_t)Opcode::STORE_VAR, 0x04,
+      (uint8_t)Opcode::LOAD_VAR, 0x61,
+      (uint8_t)Opcode::STORE_VAR, 0x05,
+      (uint8_t)Opcode::RETURN,
+  };
+  const uint8_t remoteBtnBCode[] = {
+      (uint8_t)Opcode::LOAD_VAR, 0x60,
+      (uint8_t)Opcode::STORE_VAR, 0x06,
+      (uint8_t)Opcode::LOAD_VAR, 0x61,
+      (uint8_t)Opcode::STORE_VAR, 0x07,
+      (uint8_t)Opcode::RETURN,
+  };
+  const uint8_t remotePortCode[] = {
+      (uint8_t)Opcode::LOAD_VAR, 0x60,
+      (uint8_t)Opcode::STORE_VAR, 0x00,
+      (uint8_t)Opcode::LOAD_VAR, 0x61,
+      (uint8_t)Opcode::STORE_VAR, 0x01,
+      (uint8_t)Opcode::LOAD_VAR, 0x62,
+      (uint8_t)Opcode::STORE_VAR, 0x02,
+      (uint8_t)Opcode::LOAD_VAR, 0x63,
+      (uint8_t)Opcode::STORE_VAR, 0x03,
+      (uint8_t)Opcode::RETURN,
+  };
+  HandlerBuildSpec handlers[] = {
+      {1, "btn", localBtnCode, (uint8_t)sizeof(localBtnCode), 0},
+      {30, "btn", remoteBtnACode, (uint8_t)sizeof(remoteBtnACode), kPeerA},
+      {30, "btn", remoteBtnBCode, (uint8_t)sizeof(remoteBtnBCode), kPeerB},
+      {30, "port_c", remotePortCode, (uint8_t)sizeof(remotePortCode), kPeerB},
+  };
+  uint8_t container[256];
+  const uint16_t size = buildHandlerContainer(
+      container, sizeof(container), handlers,
+      (uint8_t)(sizeof(handlers) / sizeof(handlers[0])));
+  expect(size > 0, "remote event test container builds");
+
+  ContainerView view;
+  ParseError parseError;
+  expect(size > 0 && parseContainer(container, size, view, parseError),
+         "remote event test container parses");
+  VerifyResult verify;
+  expect(verifyContainer(view, kCaps, verify),
+         "remote event test container verifies");
+
+  BytecodeVM vm;
+  setupVm(vm);
+  resetVmState();
+  expect(vm.loadScript(1, container, size), "remote event script loads");
+  vm.runScript(1);
+  vm.update(stub_millis);
+
+  int32_t portParams[4] = {5, 7, 9, 11};
+  expect(!vm.emitRemoteEvent(kPeerA, "port_c", 4, portParams),
+         "wrong remote peer starts nothing");
+  expect(!vm.emitRemoteEvent(0, "port_c", 4, portParams),
+         "zero remote peer starts nothing");
+  expect(!vm.emitRemoteEvent(0xFFFFFFFFu, "port_c", 4, portParams),
+         "broadcast remote peer starts nothing");
+  expect(vm.emitRemoteEvent(kPeerB, "port_c", 4, portParams),
+         "matching remote event starts handler");
+  // Mutating the caller buffer before update proves params are copied into
+  // the handler context, not referenced.
+  portParams[0] = 0;
+  portParams[1] = 0;
+  portParams[2] = 0;
+  portParams[3] = 0;
+  vm.update(stub_millis);
+  expect(vm.getUintVar(1, 0) == 5 && vm.getUintVar(1, 1) == 7 &&
+             vm.getUintVar(1, 2) == 9 && vm.getUintVar(1, 3) == 11,
+         "remote args delivered without peer from copied storage");
+  expect(vm.getUintVar(1, 4) == 0 && vm.getUintVar(1, 5) == 0 &&
+             vm.getUintVar(1, 6) == 0 && vm.getUintVar(1, 7) == 0,
+         "non-matching remote handlers did not run");
+
+  int32_t otherParams[1] = {11};
+  expect(!vm.emitRemoteEvent(kPeerB, "missing", 1, otherParams),
+         "non-matching remote name starts nothing");
+
+  expect(vm.emitEvent("btn", 1, 42), "local btn starts local handler");
+  vm.update(stub_millis);
+  expect(vm.getUintVar(1, 9) == 42, "local btn handler ran");
+  expect(vm.getUintVar(1, 4) == 0 && vm.getUintVar(1, 5) == 0 &&
+             vm.getUintVar(1, 6) == 0 && vm.getUintVar(1, 7) == 0,
+         "local event did not trigger remote handler with same name");
+
+  int32_t btnAParams[2] = {88, 99};
+  expect(vm.emitRemoteEvent(kPeerA, "btn", 2, btnAParams),
+         "remote btn starts handler for peer A");
+  vm.update(stub_millis);
+  expect(vm.getUintVar(1, 4) == 88 && vm.getUintVar(1, 5) == 99,
+         "remote handler receives event args without peer");
+  expect(vm.getUintVar(1, 6) == 0 && vm.getUintVar(1, 7) == 0,
+         "same-name handler for peer B did not run");
+  expect(vm.getUintVar(1, 9) == 42,
+         "remote event did not trigger local handler with same name");
+
+  int32_t btnBParams[2] = {123, 456};
+  expect(vm.emitRemoteEvent(kPeerB, "btn", 2, btnBParams),
+         "remote btn starts handler for peer B");
+  vm.update(stub_millis);
+  expect(vm.getUintVar(1, 6) == 123 && vm.getUintVar(1, 7) == 456,
+         "second handler on same name dispatches by peer");
+  expect(vm.getUintVar(1, 4) == 88 && vm.getUintVar(1, 5) == 99,
+         "peer A handler untouched by peer B event");
+
+  int32_t blockedParams[2] = {1, 2};
+  expect(!vm.emitEvent((uint8_t)30, 2, blockedParams),
+         "local emitEvent skips remote handlers");
+  vm.update(stub_millis);
+  expect(vm.getUintVar(1, 4) == 88 && vm.getUintVar(1, 5) == 99 &&
+             vm.getUintVar(1, 6) == 123 && vm.getUintVar(1, 7) == 456,
+         "local emitEvent left remote handlers untouched");
+  expect(vm.hasEventHandler(30), "remote handler discovered by event id");
+}
+
+static uint32_t g_subscribedPeer;
+static int g_subscribeCalls;
+
+static bool testSubscribeHandler(uint8_t count, const Value* params, Value& result,
+                                 void*) {
+  if (count < 2) return false;
+  g_subscribeCalls++;
+  g_subscribedPeer = params[0].type == VAL_UINT ? params[0].uintVal
+                                                : (uint32_t)params[0].intVal;
+  result.type = VAL_INT;
+  result.intVal = 1;
+  return true;
+}
+
+static void testVmRemoteFixture() {
+  BytecodeVM vm;
+  setupVm(vm);
+  resetVmState();
+  g_subscribedPeer = 0;
+  g_subscribeCalls = 0;
+  vm.registerFunction(3, testSubscribeHandler);
+
+  const fixtures::Vector* fixture = findFixture("remote_subscribe");
+  expect(fixture != nullptr, "remote_subscribe fixture");
+  if (!fixture) return;
+  expect(vm.loadScript(1, fixture->data, fixture->size), "remote_subscribe loads");
+  vm.runScript(1);
+  for (uint8_t i = 0; i < 4; i++) vm.update(stub_millis);
+  expect(g_subscribeCalls == 1 && g_subscribedPeer == 12345678u,
+         "hidden subscribe call runs with peer id");
+
+  int32_t args[4] = {77, 1, 2, 3};
+  expect(vm.emitRemoteEvent(12345678u, "remote_evt", 4, args),
+         "compiled remote handler matches peer and name");
+  vm.update(stub_millis);
+  expect(vm.getUintVar(1, 0) == 77, "compiled remote handler stores first arg");
+  expect(!vm.emitRemoteEvent(87654321u, "remote_evt", 4, args),
+         "compiled remote handler ignores other peers");
+}
+
 static void testVmStopAll() {
   BytecodeVM vm;
   setupVm(vm);
@@ -666,6 +1087,12 @@ int main() {
   testVmBadContainer();
   testVmUnknownEvent();
   testVmMissingCallee();
+  testVmEventObserver();
+  testVmObserverPublisherExclusion();
+  testVersion1Rejected();
+  testVerifierRemoteEvents();
+  testVmRemoteEvents();
+  testVmRemoteFixture();
   testVmStopAll();
 
   if (failures == 0) {

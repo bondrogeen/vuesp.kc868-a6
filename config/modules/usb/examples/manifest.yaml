@@ -1,0 +1,5 @@
+examples:
+  - file: usb_demo.js
+    name: usb_demo
+    default: true
+    order: 10

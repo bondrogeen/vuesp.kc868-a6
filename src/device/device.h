@@ -4,7 +4,7 @@
 #include <Wire.h>
 
 #include "../libs/UnixTime.h"
-#include "./gpio/gpio.h"
+#include "../gpio/gpio.h"
 
 // KC868-A6: PCF8574 inputs/outputs and DS3231 RTC.
 #define GPIO_SDA 4

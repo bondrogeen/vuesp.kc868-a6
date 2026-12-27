@@ -10,8 +10,6 @@ on('time', (hours, minutes) => {
   mbWrite(206, DEF_MB_U16, mbRead(116, DEF_MB_U16));
   mbWrite(207, DEF_MB_U16, mbRead(117, DEF_MB_U16));
 
-  $u0 = mbRead(117, DEF_MB_U16) & 1;
-  output(0, $u0 ? 0 : 1);
   log('master', mbRead(110, DEF_MB_U16), mbRead(116, DEF_MB_U16), mbRead(117, DEF_MB_U16));
 });
 

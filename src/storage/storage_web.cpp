@@ -105,6 +105,9 @@ void onSdRequest(AsyncWebServerRequest* request) {
   if (request->hasParam("file")) {
     const String path = storage::normalizePath(request->getParam("file")->value());
     if (method == HTTP_GET && sdFs().exists(path)) {
+      const AsyncWebParameter* inlineParam = request->getParam("inline");
+      const bool inlineView = inlineParam && inlineParam->value() == "1";
+      if (inlineView) return request->send(sdFs(), path, mimeTypeForPath(path), false);
       return request->send(sdFs(), path, String(), true);
     }
     if (method == HTTP_DELETE) {

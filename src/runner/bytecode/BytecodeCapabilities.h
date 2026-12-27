@@ -32,6 +32,7 @@ struct EventSpec {
   uint8_t params;
   const char* args;
   const char* description;
+  bool dynamicArgs;
 };
 
 struct Capabilities {

@@ -1,0 +1,57 @@
+id: usb
+version: 1
+
+label:
+  ru: USB OTG
+  en: USB OTG
+description:
+  ru: USB device-режимы (CDC, HID, MSC, Vendor, composite).
+  en: USB device modes (CDC, HID, MSC, Vendor, composite).
+
+category: integration
+default: false
+removable: true
+
+requires:
+  board:
+    - esp32-s3
+
+firmware:
+  files:
+    - src/usb
+  srcFilter:
+    exclude:
+      - usb/*
+
+web:
+  servicePages:
+    - usb
+  locales:
+    - usb
+
+script:
+  functions:
+    - id: 16
+      name: usbType
+      minArgs: 1
+      maxArgs: 1
+      ret: int
+      description: "USB HID keyboard: type text"
+    - id: 17
+      name: usbKey
+      minArgs: 1
+      maxArgs: 2
+      ret: int
+      description: "USB HID raw keycode; modifier bits: 1=Ctrl, 2=Shift, 4=Alt, 8=GUI"
+    - id: 18
+      name: usbMouseMove
+      minArgs: 2
+      maxArgs: 2
+      ret: int
+      description: "USB HID mouse: move by dx, dy"
+    - id: 19
+      name: usbMouseClick
+      minArgs: 0
+      maxArgs: 1
+      ret: int
+      description: "USB HID mouse click: 0=left, 1=right, 2=middle"
