@@ -5,6 +5,7 @@ import type { II2c, IModbusBank, IVars, TKey } from '@/generated/protocol';
 import { useAppStore } from './AppStore.ts';
 
 import type { TMessage } from '@/types';
+import type { TTypedMessageArgs } from '@/device/protocol/codec';
 import type { IWebSocketStore, IPort, IDallas, IProgress, IMessage, IDiscovery, IInfo, IDevice, IBuffer, IEvent, IModbus, IModbusProfile, IModbusRaw, ISerialPort, ISettings } from '@/types';
 import { applyBankRange, rebuildVars } from '@/utils/modbusBank';
 
@@ -334,6 +335,10 @@ export const useWebSocketStore = defineStore('webSocketStore', {
     onSend(key: TKey | number, object?: object) {
       const store = useWebSocket();
       store.onSend(key, object);
+    },
+    sendMessage(...args: TTypedMessageArgs) {
+      const store = useWebSocket();
+      return store.sendMessage(...args);
     },
   },
 });

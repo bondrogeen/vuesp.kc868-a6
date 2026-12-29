@@ -2,13 +2,10 @@
 // Run: node scripts/generators/data-schema.mjs
 
 export const SCRIPT_DATA = [
-  { struct: 'device', name: 'input', kind: 'uint', size: 1, writable: false },
-  { struct: 'device', name: 'output', kind: 'uint', size: 1, writable: true },
   { struct: 'device', name: 'analog', kind: 'uint', size: 2, writable: true },
   { struct: 'device', name: 'now', kind: 'uint', size: 4, writable: false },
   { struct: 'device', name: 'list', kind: 'uint', size: 4, writable: true },
   { struct: 'device', name: 'message', kind: 'string', size: 32, writable: true },
-  { struct: 'device', name: 'inputButtons', kind: 'uint', size: 4, writable: true },
   { struct: 'info', name: 'firmware', kind: 'bytes', size: 3, writable: false },
   { struct: 'info', name: 'totalBytes', kind: 'uint', size: 4, writable: false },
   { struct: 'info', name: 'usedBytes', kind: 'uint', size: 4, writable: false },

@@ -9,8 +9,8 @@ import {
   writeContainer,
   BYTECODE_EXAMPLES,
 } from 'vuesp-components/script/core';
-import { DEFAULT_MANIFEST, EVENT_ARG_NAMES } from './types.ts';
-import type { CapabilityManifest, CompileError, CompileResult } from './types.ts';
+import type { CapabilityManifest, CompileError, CompileResult } from 'vuesp-components/script/core';
+import { DEFAULT_MANIFEST, EVENT_ARG_NAMES } from './profile.ts';
 
 configureScriptCore({ manifest: DEFAULT_MANIFEST, eventArgNames: EVENT_ARG_NAMES });
 
@@ -33,7 +33,7 @@ const constantsManifest: CapabilityManifest = {
     { name: 'DEF_UDP_FLOAT', type: 'int', value: 3, group: 'udp', result: 'number', description: 'float32' },
     { name: 'DEF_UDP_BYTES', type: 'int', value: 4, group: 'udp', result: 'array', description: 'Bytes, 64 max' },
   ],
-  constantArgs: { udpData: ['udp'] },
+  constantArgs: { getData: ['udp'] },
 };
 
 function roundTrip(
@@ -47,12 +47,12 @@ function roundTrip(
   assert.ok(decoded.source !== undefined);
   const second = compile(decoded.source, { manifest });
   const secondBytes = ok(second);
-  const withoutHash = (bytes: Uint8Array) => {
+  const withoutCrc = (bytes: Uint8Array) => {
     const copy = Array.from(bytes);
-    for (let i = 20; i < 28; i++) copy[i] = 0;
+    for (let i = 20; i < 24; i++) copy[i] = 0;
     return copy;
   };
-  assert.deepEqual(withoutHash(secondBytes), withoutHash(bytecode));
+  assert.deepEqual(withoutCrc(secondBytes), withoutCrc(bytecode));
   return { first, source: decoded.source, second };
 }
 
@@ -86,55 +86,95 @@ test('shared vars fields read and write', () => {
   assert.match(result.source, /\$s0 = \$vars\.s1;/);
 });
 
-test('udpData receives the event type', () => {
+test('getData receives the event type', () => {
   const result = roundTrip(
-    "on('udp', (peer, type, size) => {\n  log(peer, type, size, udpData(type));\n});",
+    "on('udp', (peer, type, size) => {\n  log(peer, type, size, getData(type));\n});",
     constantsManifest,
   );
   assert.match(result.source, /on\('udp'/);
-  assert.match(result.source, /udpData\(type\)/);
+  assert.match(result.source, /getData\(type\)/);
 });
 
-test('udpData constant compiles to the same bytecode as its value', () => {
-  const constant = compile('$u0 = udpData(DEF_UDP_UINT);', { manifest: constantsManifest });
-  const literal = compile('$u0 = udpData(2);', { manifest: constantsManifest });
-  const withoutHash = (bytes: Uint8Array) => {
+test('getData constant compiles to the same bytecode as its value', () => {
+  const constant = compile('$u0 = getData(DEF_UDP_UINT);', { manifest: constantsManifest });
+  const literal = compile('$u0 = getData(2);', { manifest: constantsManifest });
+  const withoutCrc = (bytes: Uint8Array) => {
     const copy = Array.from(bytes);
-    for (let i = 20; i < 28; i++) copy[i] = 0;
+    for (let i = 20; i < 24; i++) copy[i] = 0;
     return copy;
   };
-  assert.deepEqual(withoutHash(ok(constant)), withoutHash(ok(literal)));
+  assert.deepEqual(withoutCrc(ok(constant)), withoutCrc(ok(literal)));
 });
 
-test('udpData decompiles its argument back to a constant', () => {
-  const result = roundTrip('$u0 = udpData(2);', constantsManifest);
-  assert.match(result.source, /udpData\(DEF_UDP_UINT\)/);
+test('getData decompiles its argument back to a constant', () => {
+  const result = roundTrip('$u0 = getData(2);', constantsManifest);
+  assert.match(result.source, /getData\(DEF_UDP_UINT\)/);
 });
 
-test('udpData constant assignment checks the target type', () => {
-  assert.equal(compile('$u1 = udpData(DEF_UDP_UINT);', { manifest: constantsManifest }).ok, true);
-  assert.equal(compile('$s0 = udpData(DEF_UDP_TEXT);', { manifest: constantsManifest }).ok, true);
-  assert.equal(compile('$a1 = udpData(DEF_UDP_BYTES);', { manifest: constantsManifest }).ok, true);
+test('getData constant assignment checks the target type', () => {
+  assert.equal(compile('$u1 = getData(DEF_UDP_UINT);', { manifest: constantsManifest }).ok, true);
+  assert.equal(compile('$s0 = getData(DEF_UDP_TEXT);', { manifest: constantsManifest }).ok, true);
+  assert.equal(compile('$a1 = getData(DEF_UDP_BYTES);', { manifest: constantsManifest }).ok, true);
 
-  const numericFromArray = compile('$u1 = udpData(DEF_UDP_BYTES);', { manifest: constantsManifest });
+  const numericFromArray = compile('$u1 = getData(DEF_UDP_BYTES);', { manifest: constantsManifest });
   assert.equal(numericFromArray.ok, false);
   assert.equal(numericFromArray.errors[0]?.code, 'E_TYPE');
 
-  const stringFromNumber = compile('$s0 = udpData(DEF_UDP_UINT);', { manifest: constantsManifest });
+  const stringFromNumber = compile('$s0 = getData(DEF_UDP_UINT);', { manifest: constantsManifest });
   assert.equal(stringFromNumber.ok, false);
   assert.equal(stringFromNumber.errors[0]?.code, 'E_TYPE');
 
-  const arrayFromNumber = compile('$a1 = udpData(DEF_UDP_UINT);', { manifest: constantsManifest });
+  const arrayFromNumber = compile('$a1 = getData(DEF_UDP_UINT);', { manifest: constantsManifest });
   assert.equal(arrayFromNumber.ok, false);
   assert.equal(arrayFromNumber.errors[0]?.code, 'E_TYPE');
 });
 
-test('dynamic udpData type stays unchecked', () => {
+test('dynamic getData type stays unchecked', () => {
   const result = compile(
-    "on('udp', (peer, type, size) => { $u1 = udpData(type); });",
+    "on('udp', (peer, type, size) => { $u1 = getData(type); });",
     { manifest: constantsManifest },
   );
   assert.equal(result.ok, true);
+});
+
+test('emit publishes typed values and round-trips', () => {
+  const result = roundTrip(
+    "$u0 = emit('temp', 21);\n$u1 = emit('msg', 'hi');\n$u2 = emit('blob', $a0);",
+  );
+  assert.match(result.source, /emit\('temp', 21\);/);
+  assert.match(result.source, /emit\('msg', 'hi'\);/);
+  assert.match(result.source, /emit\('blob', \$a0\);/);
+});
+
+test('emit compiles external function id 5 with two arguments', () => {
+  const result = compile("emit('temp', 21);");
+  ok(result);
+  assert.match(result.disassembly ?? '', /CALL_EXT 5 2/);
+});
+
+test('typed remote subscribe handler receives type and size and calls getData', () => {
+  const source =
+    "subscribe(12882553, 'temp', (type, size) => {\n  $u0 = size;\n  $u1 = getData(type);\n});";
+  const bytecode = ok(compile(source));
+  const container = readContainer(bytecode);
+  assert.equal(container.handlers.length, 1);
+  assert.equal(container.handlers[0]?.eventId, 30);
+  assert.equal(container.handlers[0]?.peerId, 12882553);
+  const decoded = decompile(bytecode, {
+    manifest: DEFAULT_MANIFEST,
+    eventArgNames: { temp: ['type', 'size'] },
+  });
+  assert.ok(decoded.ok, errorsText(decoded.errors));
+  assert.match(decoded.source ?? '', /subscribe\(12882553, 'temp', \(type, size\) =>/);
+  assert.match(decoded.source ?? '', /getData\(type\)/);
+});
+
+test('typed remote subscribe handler round-trips without cached arg names', () => {
+  const result = roundTrip(
+    "subscribe(12882553, 'temp', (type, size) => {\n  $u0 = size;\n  $u1 = getData(type);\n});",
+  );
+  assert.match(result.source, /subscribe\(12882553, 'temp', \(param0, param1\) =>/);
+  assert.match(result.source, /getData\(param0\)/);
 });
 
 test('grouped constants do not leak into unrelated expressions', () => {
@@ -301,8 +341,9 @@ test('compile is deterministic', () => {
 test('container header and CRC are valid', () => {
   const bytes = ok(compile('$u0 = 1;'));
   const container = readContainer(bytes);
-  assert.equal(container.header.magic, 'VBC1');
-  assert.equal(container.header.version, 2);
+  assert.equal(container.header.magic, 'VBC3');
+  assert.equal(container.header.version, 3);
+  assert.equal(container.header.headerSize, 24);
   assert.equal(container.header.codeLength, container.code.length);
   assert.ok(container.header.constCount >= 0);
 
@@ -529,22 +570,22 @@ test('reserved handler argument names are rejected', () => {
 
 test('subscribe compiles a bound remote handler and hidden subscribe call', () => {
   const result = compile(
-    "subscribe(12882553, 'led', (gpio, value) => { log(gpio, value); });",
+    "subscribe(12882553, 'relay', (gpio, value) => { log(gpio, value); });",
   );
   const bytes = ok(result);
   const container = readContainer(bytes);
-  assert.equal(container.header.version, 2);
+  assert.equal(container.header.version, 3);
   assert.equal(container.handlers.length, 1);
   const handler = container.handlers[0]!;
   assert.equal(handler.eventId, 30);
   assert.equal(handler.peerId, 12882553);
-  assert.equal(container.constants[handler.nameConst]?.value, 'led');
-  assert.match(result.disassembly ?? '', /; event=30 peer=12882553 name=#\d+ 'led'/);
+  assert.equal(container.constants[handler.nameConst]?.value, 'relay');
+  assert.match(result.disassembly ?? '', /; event=30 peer=12882553 name=#\d+ 'relay'/);
   assert.match(result.disassembly ?? '', /CALL_EXT 3 2/);
 });
 
 test('handler table entry is 11 bytes with little-endian peerId', () => {
-  const bytes = ok(compile("subscribe(12882553, 'led', () => { });"));
+  const bytes = ok(compile("subscribe(12882553, 'relay', () => { });"));
   const tail = bytes.subarray(bytes.length - 11);
   assert.equal(tail.length, 11);
   assert.equal(tail[0], 30);
@@ -558,22 +599,24 @@ test('handler table entry is 11 bytes with little-endian peerId', () => {
   assert.equal(localPeer, 0);
 });
 
-test('container rejects version 1', () => {
+test('container rejects versions other than 3', () => {
   const bytes = ok(compile('$u0 = 1;'));
-  const old = new Uint8Array(bytes);
-  old[4] = 1;
-  assert.throws(() => readContainer(old), /unsupported version 1/);
+  for (const version of [1, 2, 4]) {
+    const old = new Uint8Array(bytes);
+    old[4] = version;
+    assert.throws(() => readContainer(old), new RegExp(`unsupported version ${version}`));
+  }
 });
 
 test('subscribe peer id must be a decimal literal in 1..0xFFFFFFFE', () => {
   for (const peer of ['0', '0x00C49279', '1.5', '4294967295']) {
-    const result = compile(`subscribe(${peer}, 'led', () => { });`);
+    const result = compile(`subscribe(${peer}, 'relay', () => { });`);
     assert.equal(result.ok, false, `peer ${peer} should be rejected`);
     assert.equal(result.errors[0]?.code, 'E_SUBSCRIBE_PEER', `peer ${peer} error code`);
   }
   for (const peer of ['1', '4294967294']) {
     assert.equal(
-      compile(`subscribe(${peer}, 'led', () => { });`).ok,
+      compile(`subscribe(${peer}, 'relay', () => { });`).ok,
       true,
       `peer ${peer} should compile`,
     );
@@ -586,7 +629,7 @@ test('subscribe event names are validated', () => {
     assert.equal(result.ok, false, `name "${name}" should be rejected`);
     assert.equal(result.errors[0]?.code, 'E_REMOTE_NAME', `name "${name}" error code`);
   }
-  for (const name of ['led', 'btn-2', '_internal']) {
+  for (const name of ['relay', 'btn-2', '_internal']) {
     assert.equal(
       compile(`subscribe(1, '${name}', () => { });`).ok,
       true,
@@ -613,13 +656,13 @@ test('known local event requires exact event arity without peer', () => {
 });
 
 test('unknown remote event accepts 0..MAX_EVENT_PARAMS parameters', () => {
-  assert.equal(compile("subscribe(1, 'led', () => { });").ok, true);
-  assert.equal(compile("subscribe(1, 'led', (a) => { log(a); });").ok, true);
+  assert.equal(compile("subscribe(1, 'relay', () => { });").ok, true);
+  assert.equal(compile("subscribe(1, 'relay', (a) => { log(a); });").ok, true);
   assert.equal(
-    compile("subscribe(1, 'led', (a, b, c, d) => { log(a, b, c, d); });").ok,
+    compile("subscribe(1, 'relay', (a, b, c, d) => { log(a, b, c, d); });").ok,
     true,
   );
-  const tooMany = compile("subscribe(1, 'led', (a, b, c, d, e) => { });");
+  const tooMany = compile("subscribe(1, 'relay', (a, b, c, d, e) => { });");
   assert.equal(tooMany.ok, false);
   assert.equal(tooMany.errors[0]?.code, 'E_EVENT_ARITY');
 });
@@ -629,16 +672,16 @@ test('configured remote event cache enforces exact arity', () => {
     configureScriptCore({
       manifest: DEFAULT_MANIFEST,
       eventArgNames: EVENT_ARG_NAMES,
-      remoteEvents: { led: ['gpio', 'value'] },
+      remoteEvents: { relay: ['gpio', 'value'] },
     });
     assert.equal(
-      compile("subscribe(1, 'led', (gpio, value) => { log(gpio, value); });").ok,
+      compile("subscribe(1, 'relay', (gpio, value) => { log(gpio, value); });").ok,
       true,
     );
     for (const source of [
-      "subscribe(1, 'led', () => { });",
-      "subscribe(1, 'led', (gpio) => { });",
-      "subscribe(1, 'led', (gpio, value, count) => { });",
+      "subscribe(1, 'relay', () => { });",
+      "subscribe(1, 'relay', (gpio) => { });",
+      "subscribe(1, 'relay', (gpio, value, count) => { });",
     ]) {
       const result = compile(source);
       assert.equal(result.ok, false);
@@ -667,14 +710,14 @@ test('local manifest event schema takes priority over remote cache', () => {
 
 test('duplicate subscribe handlers are rejected per peer and event', () => {
   const duplicate = compile(
-    "subscribe(1, 'led', () => { });\nsubscribe(1, 'led', () => { });",
+    "subscribe(1, 'relay', () => { });\nsubscribe(1, 'relay', () => { });",
   );
   assert.equal(duplicate.ok, false);
   assert.equal(duplicate.errors[0]?.code, 'E_DUPLICATE_EVENT');
 
   assert.equal(
     compile(
-      "subscribe(1, 'led', () => { });\nsubscribe(2, 'led', () => { });\nsubscribe(1, 'relay', () => { });",
+      "subscribe(1, 'relay', () => { });\nsubscribe(2, 'relay', () => { });\nsubscribe(1, 'led', () => { });",
     ).ok,
     true,
   );
@@ -682,10 +725,10 @@ test('duplicate subscribe handlers are rejected per peer and event', () => {
 
 test('subscribe is only allowed at top level', () => {
   for (const source of [
-    "if (1) { subscribe(1, 'led', () => { }); }",
-    "while (0) { subscribe(1, 'led', () => { }); }",
-    "on('btn', (gpio, value) => { subscribe(1, 'led', () => { }); });",
-    "subscribe(1, 'led', () => { subscribe(1, 'relay', () => { }); });",
+    "if (1) { subscribe(1, 'relay', () => { }); }",
+    "while (0) { subscribe(1, 'relay', () => { }); }",
+    "on('btn', (gpio, value) => { subscribe(1, 'relay', () => { }); });",
+    "subscribe(1, 'relay', () => { subscribe(1, 'led', () => { }); });",
   ]) {
     const result = compile(source);
     assert.equal(result.ok, false, source);
@@ -695,9 +738,9 @@ test('subscribe is only allowed at top level', () => {
 
 test('manual subscribe calls are rejected with a hint', () => {
   for (const source of [
-    "subscribe(1, 'led');",
-    "subscribe(1, 'led', 5);",
-    "$u0 = subscribe(1, 'led');",
+    "subscribe(1, 'relay');",
+    "subscribe(1, 'relay', 5);",
+    "$u0 = subscribe(1, 'relay');",
   ]) {
     const result = compile(source);
     assert.equal(result.ok, false, source);
@@ -708,7 +751,7 @@ test('manual subscribe calls are rejected with a hint', () => {
 
 test('old remote on syntax is rejected with a hint', () => {
   for (const source of [
-    "on('remote', 'led', (peer) => { });",
+    "on('remote', 'relay', (peer) => { });",
     "on('remote', (peer) => { });",
   ]) {
     const result = compile(source);
@@ -719,7 +762,7 @@ test('old remote on syntax is rejected with a hint', () => {
 });
 
 test('local event does not accept a remote name argument', () => {
-  const result = compile("on('btn', 'port_c', (gpio, value) => { });");
+  const result = compile("on('btn', 'relay', (gpio, value) => { });");
   assert.equal(result.ok, false);
   assert.equal(result.errors[0]?.code, 'E_EVENT_SYNTAX');
 });
@@ -738,25 +781,25 @@ test('subscribe with a known local schema round-trips with canonical names', () 
 
 test('unknown remote schema round-trips with positional param0, param1', () => {
   const result = roundTrip(
-    "subscribe(12882553, 'led', (gpio, value) => { log(gpio, value); });",
+    "subscribe(12882553, 'relay', (gpio, value) => { log(gpio, value); });",
   );
-  assert.match(result.source, /subscribe\(12882553, 'led', \(param0, param1\) =>/);
+  assert.match(result.source, /subscribe\(12882553, 'relay', \(param0, param1\) =>/);
   assert.doesNotMatch(result.source, /\bpeer\b/);
   assert.equal((result.source.match(/subscribe\(/g) ?? []).length, 1);
 });
 
 test('subscribe decompiles with cached events.list argument names', () => {
   const source =
-    "subscribe(12882553, 'led', (gpio, value, count) => { log(gpio, value, count); });";
+    "subscribe(12882553, 'relay', (gpio, value, count) => { log(gpio, value, count); });";
   const bytecode = ok(compile(source));
   const decoded = decompile(bytecode, {
     manifest: DEFAULT_MANIFEST,
-    eventArgNames: { led: ['gpio', 'value', 'count'] },
+    eventArgNames: { relay: ['gpio', 'value', 'count'] },
   });
   assert.ok(decoded.ok, errorsText(decoded.errors));
   assert.match(
     decoded.source ?? '',
-    /subscribe\(12882553, 'led', \(gpio, value, count\) =>/,
+    /subscribe\(12882553, 'relay', \(gpio, value, count\) =>/,
   );
 });
 
@@ -765,12 +808,12 @@ test('configured remote events are used as decompiler cache', () => {
     configureScriptCore({
       manifest: DEFAULT_MANIFEST,
       eventArgNames: EVENT_ARG_NAMES,
-      remoteEvents: { led: ['gpio', 'value'] },
+      remoteEvents: { relay: ['gpio', 'value'] },
     });
-    const source = "subscribe(12882553, 'led', (gpio, value) => { log(gpio, value); });";
+    const source = "subscribe(12882553, 'relay', (gpio, value) => { log(gpio, value); });";
     const decoded = decompile(ok(compile(source)), { manifest: DEFAULT_MANIFEST });
     assert.ok(decoded.ok, errorsText(decoded.errors));
-    assert.match(decoded.source ?? '', /subscribe\(12882553, 'led', \(gpio, value\) =>/);
+    assert.match(decoded.source ?? '', /subscribe\(12882553, 'relay', \(gpio, value\) =>/);
   } finally {
     configureScriptCore({ manifest: DEFAULT_MANIFEST, eventArgNames: EVENT_ARG_NAMES });
   }
@@ -781,8 +824,8 @@ test('round-trip preserves statement order around subscribe', () => {
 on('btn', (gpio, value) => {
   log('btn', gpio, value);
 });
-subscribe(12882553, 'led', (gpio, value) => {
-  log('click', gpio, value);
+subscribe(12882553, 'relay', (pin, value) => {
+  log('click', pin, value);
 });
 $u1 = 2;`;
   const result = roundTrip(source);
@@ -796,8 +839,8 @@ $u1 = 2;`;
 
 test('round-trip preserves handler order when subscribe precedes on', () => {
   const source = `$u0 = 1;
-subscribe(12882553, 'led', (gpio, value) => {
-  log('click', gpio, value);
+subscribe(12882553, 'relay', (pin, value) => {
+  log('click', pin, value);
 });
 on('btn', (gpio, value) => {
   log('btn', gpio, value);
@@ -811,7 +854,7 @@ $u1 = 2;`;
 });
 
 test('decompiler suppresses subscribe calls without a handler', () => {
-  const bytes = ok(compile("$u0 = 1;\nsubscribe(12882553, 'led', () => { });"));
+  const bytes = ok(compile("$u0 = 1;\nsubscribe(12882553, 'relay', () => { });"));
   const container = readContainer(bytes);
   const handlerStart = container.handlers[0]!.entry;
   const mainOnly = writeContainer({
@@ -826,16 +869,16 @@ test('decompiler suppresses subscribe calls without a handler', () => {
 });
 
 test('unsubscribe compiles and round-trips', () => {
-  const result = roundTrip("unsubscribe(12882553);\nunsubscribe(12882553, 'port_c');");
+  const result = roundTrip("unsubscribe(12882553);\nunsubscribe(12882553, 'relay');");
   assert.match(result.source, /unsubscribe\(12882553\);/);
-  assert.match(result.source, /unsubscribe\(12882553, 'port_c'\);/);
+  assert.match(result.source, /unsubscribe\(12882553, 'relay'\);/);
 });
 
 test('unsubscribe enforces its arity', () => {
   const unsubscribe = compile('unsubscribe();');
   assert.equal(unsubscribe.ok, false);
   assert.equal(unsubscribe.errors[0]?.code, 'E_ARITY');
-  const tooMany = compile("unsubscribe(1, 'port_c', 2);");
+  const tooMany = compile("unsubscribe(1, 'relay', 2);");
   assert.equal(tooMany.ok, false);
   assert.equal(tooMany.errors[0]?.code, 'E_ARITY');
 });

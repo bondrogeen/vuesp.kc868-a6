@@ -1,18 +1,19 @@
 # ScriptRunner — bytecode scripts
 
-Version: 7.1.0
-Updated: 2026-12-27
+Version: 7.2.0
+Updated: 2026-12-29
 
-> The only engine: the source is compiled in the browser into a VBC2 container
-> (magic `VBC1`, `version = 2`), the firmware verifies it and executes it. The
-> text runner and `scripts.txt` are removed; VBC1 (`version = 1`) containers are
-> rejected. Format details: [bytecode-v1.md](./bytecode-v1.md).
+> The only engine: the source is compiled in the browser into a VBC3 container
+> (magic `VBC3`, `version = 3`), the firmware verifies it and executes it. The
+> text runner and `scripts.txt` are removed; containers with an unsupported
+> version are rejected. Format details: [bytecode-v1.md](./bytecode-v1.md).
 
 ## Introduction
 
 ScriptRunner controls ports, variables, events and external device functions.
 Scripts are written in the `/script/` studio, compiled in the browser and stored
-on the device as a single `/www/scripts.bc` pack.
+on the device as per-script VSF3 files `/scripts/<name>.bc`; the file keeps the
+original UTF-8 source, so the editor restores it verbatim (no decompile).
 
 Highlights:
 
@@ -91,9 +92,9 @@ on('btn_c', (gpio, value, count) => {
 });
 ```
 
-Events: `btn`, `btn_c`, `btn_l`, `btn_r`, `time`, `udp` (`peer, type, size`);
-when Modbus is enabled: `modbus_read`, `modbus_write` (`address, count, fc`)
-and `modbus_error` (`address, error`). Arguments are declared as handler
+Events: `btn`, `btn_c`, `btn_l`, `btn_r`, `time`, `udp` (`peer, type, size`;
+payload via `getData(type)`); when Modbus is enabled: `modbus_read`,
+`modbus_write` (`address, count, fc`) and `modbus_error` (`address, error`). Arguments are declared as handler
 parameters: `on('btn_c', (gpio, value, count) => { ... })`. They are local to
 that handler and read-only. `on(...)` always uses an arrow function with named
 parameters. `time` passes `hours, minutes` from the device uptime clock. The
@@ -103,8 +104,8 @@ interrupt the change is confirmed after a 20 ms debounce window
 debounce. Gesture button events `btn_c`, `btn_l`, `btn_r` work only for an input
 with the button flag enabled (`isButton`), which is normalized to `CHANGE`. In
 the `btn_c`/`port_c` events, `count` is the number of button/input presses in a
-series: the next press must start within 1000 ms (`CLICK_WINDOW`) after the
-previous release for `count` to accumulate; the event is emitted after release and a pause longer
+series: the next press must start within 1000 ms (`CLICK_WINDOW`) after the previous release for
+`count` to accumulate; the event is emitted after release and a pause longer
 than 1000 ms with the accumulated `count`, then the counter resets. A single
 press gives `count` 1. `btn_l` is emitted on release when the hold is longer
 than 1000 ms (`LONG_PRESS_TIME`) and at most 2000 ms (`REPEAT_START_TIME`); when
@@ -115,39 +116,83 @@ The event and function list is generated from `vuesp.config.yaml`:
 `src/generated/scriptManifest.h` is C++, `vue/src/generated/scriptManifest.ts`
 is for the editor; `/api/vm/capabilities` is authoritative for a running device.
 
+## Typed Data (getData)
+
+`getData(type)` reads the typed payload of the current event — both in a UDP
+handler (`on('udp', (peer, type, size) => ...)`) and in a remote event handler
+(`subscribe(peerId, 'name', (type, size) => ...)`). `type` and `size` are event
+arguments, so the payload is not duplicated. Type codes are shared:
+
+| `type` | result |
+|---|---|
+| `0` | string, up to 31 characters |
+| `1` | int32 |
+| `2` | uint32 |
+| `3` | float32 |
+| `4` | byte array, up to 64 items |
+
+Constants are `DEF_UDP_TEXT/INT/UINT/FLOAT/BYTES` (0..4). On a type mismatch
+`getData` returns zero or an empty value. The value is readable only while the
+active handler runs; UDP receive pauses while a payload handler is active (one
+shared guard for UDP and remote events).
+
 ## Remote Events (Between Devices)
 
 Devices exchange events over the same discovery UDP socket. The event name is
-transmitted as a string (lowercase, 1–16 characters, `[a-z_][a-z0-9_-]*`);
-local event ids never leave the device.
+the data key: it is transmitted as a string (lowercase, 1–16 characters,
+`[a-z_][a-z0-9_-]*`); local event ids never leave the device. There is no
+separate `DATA` packet: typed values travel in `EVENT` (`0x0A`) v2 (see "EVENT
+Protocol v2"). The protocol has no backward compatibility with `EVENT` v1 —
+mismatched frames are dropped.
 
-A subscription is declared by a single top-level `subscribe` statement with the
-decimal device id, event name and an arrow function:
+The publisher emits a typed value to subscribers with `emit(name, value)`:
 
 ```js
-// subscribe to the 'port' event of device 12882553 (192.168.11.46);
-// handler parameters are event arguments only, without peer
-subscribe(12882553, 'port', (input, value) => {
-  if (input == 13) {        // filter — a condition in the handler body
-    log('port', input, value);
+emit('temperature', $f0);   // float32
+emit('mode', 'auto');       // text
+emit('levels', [1, 2, 3]);  // bytes (up to 64)
+```
+
+`emit` returns the number of deliveries (`0` when there are no active
+subscribers or the arguments are invalid). The name is lowercase 1–16
+characters, `[a-z_][a-z0-9_-]*`; `udp` and `remote` names are rejected. The
+value is text (up to 31 characters), int32, uint32, float32 or a byte array (up
+to 64 items). Delivery is unicast to devices with an active `SUBSCRIBE` entry
+only, with no broadcast.
+
+A subscription is declared by a single top-level `subscribe` statement with the
+decimal device id, event name and an arrow function; the handler receives
+`(type, size)` and reads the value via `getData(type)`:
+
+```js
+// subscribe to the 'temperature' event of device 12882553 (192.168.11.46)
+subscribe(12882553, 'temperature', (type, size) => {
+  if (type == DEF_UDP_FLOAT) {
+    log('temperature', getData(type));
   }
 });
 
-unsubscribe(12882553, 'port');   // remove the subscription
+subscribe(12882553, 'levels', (type, size) => {
+  if (type == DEF_UDP_BYTES) {
+    $a0 = getData(type);      // byte array, up to 64 items
+    log(len($a0));
+  }
+});
+
+unsubscribe(12882553, 'temperature');   // remove the subscription
 ```
 
-- `subscribe(peerId, 'event', (args...) => { ... })` — top level only (not
+- `subscribe(peerId, 'event', (type, size) => { ... })` — top level only (not
   inside `if`/`while`/`on`/`subscribe`). `peerId` is a decimal literal
   `1..4294967294` (`0xFFFFFFFF` is broadcast and is rejected). The editor
   suggests known devices as `12882553 (192.168.11.46)` and inserts the decimal
   id.
-- Arrow parameters are event arguments only; no `peer` is passed, and arguments
-  are positional. Arity: when the event name exists in the local manifest or
-  the `events.list` cache, exactly that number of parameters is required;
-  otherwise `0..4` are allowed (`MAX_EVENT_PARAMS = 4` now covers all event
-  arguments, with no `peer` slot). User parameter names are not stored in
-  bytecode: decompilation uses canonical names from the local manifest or peer
-  event cache, and falls back to positional `param0`, `param1`, ...
+- Names are dynamic: no manifest declaration is needed.
+- The handler receives `(type, size)`; types are shared with UDP: `0` text (up
+  to 31 characters), `1` int32, `2` uint32, `3` float32, `4` bytes (up to 64
+  items), constants `DEF_UDP_TEXT/INT/UINT/FLOAT/BYTES`. On a type mismatch
+  `getData` returns zero or an empty value. The value is readable only inside
+  the active handler; UDP receive pauses during that handler.
 - A duplicate `(peerId, eventName)` handler is rejected; the same event name
   for different peers is allowed.
 - There is no filter argument to `subscribe`: write the condition in the
@@ -160,12 +205,11 @@ unsubscribe(12882553, 'port');   // remove the subscription
   a name it removes all subscriptions for that device. The local entry is
   removed immediately; on the publisher the entry expires with the lease
   within 30 s.
-
-You can subscribe to any event the publisher emits through the VM by name:
-base events `btn`, `btn_c`, `btn_l`, `btn_r`, `time`, enabled module events
-(for example `modbus_*`), and device-project/module events such as `port*`,
-`screen`, `touch`, `play_done`. The `udp` and `remote` events are never
-forwarded to prevent loops.
+- `udp(peer, value)` and `emit(name, value)` are different channels: `udp`
+  sends direct `USER_*` packets to one device (the receiver gets
+  `on('udp', ...)`), while `emit` publishes a named value only to active
+  subscribers. Both share the typed payload, `getData` and `DEF_UDP_*`
+  constants.
 
 Limits and lifecycle:
 
@@ -180,8 +224,28 @@ Limits and lifecycle:
   runs when the script starts, so after a subscriber reboot the script with
   `subscribe(...)` must run again — usually the `boot` script;
 - the publisher removes an entry when the lease expires or when the peer is
-  lost from discovery, and rate-limits outgoing events (up to 10 events/s per
-  peer, excess is dropped).
+  lost from discovery, and rate-limits outgoing events with a shared limit of
+  up to 10 events/s per peer (for named events and `emit`); excess is dropped;
+- `emit` delivers unicast only and never broadcasts; `udp` and `remote` events
+  are not forwarded, to prevent loops.
+
+### EVENT Protocol (0x0A) v2
+
+The `EVENT` (`0x0A`) packet uses the common header (type + `sourceId` u32 BE)
+and `targetId` u32 LE; there is no separate `DATA` packet. Frame layout:
+
+```text
+targetId u32 LE | nameLen u8 | name[nameLen] | kind u8
+kind 0 (old firmware args): count u8 | count * int32 LE
+kind 1 (typed value): valueType u8 | payload
+        0 text (<= 31), 1 int32, 2 uint32, 3 float32, 4 bytes (<= 64)
+```
+
+The maximum frame is 92 bytes (`5 + 4 + 1 + 16 + 1 + 1 + 64`). For `kind 0`,
+`count` is 0..4; for `kind 1`, numeric values are exactly 4 bytes LE, text is
+up to 31 characters, bytes are up to 64. The receiver checks
+`targetId == _myId` and drops malformed frames. There is no backward
+compatibility with the old `EVENT` v1.
 
 ## Peer Event List (read-only TEXT RPC)
 
@@ -298,10 +362,13 @@ Strings are concatenated with `+`. A `$sN` variable holds up to 31 characters.
 - `fade(gpio, value, time)` — smoothly change PWM/DAC;
 - `udp(peer, value)` — send a value to a device discovered by Vuesp Discovery;
   `value` may be a string, number or array;
-- `udpData(type)` — UDP packet data;
-- `subscribe(peerId, 'event', (args...) => { ... })` — top-level subscription
-  to an event of another Vuesp Discovery device (see "Remote Events"); manual
-  calls are not supported;
+- `getData(type)` — typed value of the current event (UDP or remote; see "Typed
+  Data");
+- `emit(name, value)` — publish a typed value to subscribers of the named
+  event/key; returns the delivery count (see "Remote Events");
+- `subscribe(peerId, 'event', (type, size) => { ... })` — top-level
+  subscription to an event of another Vuesp Discovery device (see "Remote
+  Events"); manual calls are not supported;
 - `unsubscribe(peerId[, 'event'])` — remove one or all subscriptions for a
   device (1–2 arguments, returns `1`/`0`);
 - `ds(id)` — Dallas/OneWire temperature by 16-hex address or global index;
@@ -355,10 +422,12 @@ call('display');
 - up to 4 `call()` arguments, call depth 4;
 - 32 instructions or 300 µs per script per pass, 3 ms total budget;
 - script names: lowercase, 1–15 characters;
-- container is VBC2 (magic `VBC1`, `version = 2`); VBC1 containers are rejected;
-- remote events: `MAX_EVENT_PARAMS = 4` (all event arguments, no `peer` slot),
-  subscription tables 16/8 (4/4 on ESP8266), lease 30 s renewed about every
-  10 s, no flash persistence.
+- container is VBC3 (magic `VBC3`, `version = 3`); containers with an unsupported version are rejected;
+- remote events: `EVENT` v2 (maximum frame 92 bytes, no backward compatibility
+  with v1), subscription tables 16/8 (4/4 on ESP8266), lease 30 s renewed about
+  every 10 s, shared rate limit 10 events/s per peer, unicast only (no
+  broadcast), RAM only, no flash persistence; text up to 31 characters, bytes
+  up to 64, numeric values 4 bytes.
 
 ## Quick Reference
 
@@ -371,6 +440,9 @@ if ($u0 > 0) { ... } else { ... }
 while ($u0 < 5) { $u0 = $u0 + 1; wait(100); }
 on('btn_c', (gpio, value, count) => { log(gpio, value, count); });
 call('other');
-subscribe(12882553, 'port', (input, value) => { log(input, value); });
-unsubscribe(12882553, 'port');   // remove the subscription
+emit('temperature', $f0);
+subscribe(12882553, 'temperature', (type, size) => {
+  log(type, size, getData(type));
+});
+unsubscribe(12882553, 'temperature');   // remove the subscription
 ```

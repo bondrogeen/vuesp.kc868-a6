@@ -22,7 +22,7 @@ uint32_t crc32Container(const uint8_t* data, uint16_t size) {
   uint32_t crc = 0xffffffffu;
   const uint8_t* zero = reinterpret_cast<const uint8_t*>("\0\0\0\0");
   for (uint16_t i = 0; i < size; i++) {
-    const uint8_t byte = (i >= 24 && i < 28) ? zero[i - 24] : data[i];
+    const uint8_t byte = (i >= 20 && i < 24) ? zero[i - 20] : data[i];
     crc ^= byte;
     for (uint8_t bit = 0; bit < 8; bit++) {
       crc = (crc & 1u) ? ((crc >> 1) ^ 0xedb88320u) : (crc >> 1);
@@ -49,7 +49,7 @@ bool parseContainer(const uint8_t* data, uint16_t size, ContainerView& out, Pars
     error = ParseError::SHORT;
     return false;
   }
-  if (data[0] != 'V' || data[1] != 'B' || data[2] != 'C' || data[3] != '1') {
+  if (data[0] != 'V' || data[1] != 'B' || data[2] != 'C' || data[3] != '3') {
     error = ParseError::MAGIC;
     return false;
   }
@@ -68,8 +68,7 @@ bool parseContainer(const uint8_t* data, uint16_t size, ContainerView& out, Pars
   header.handlerCount = readU16(data + 14);
   header.entryOffset = readU16(data + 16);
   header.stackMax = readU16(data + 18);
-  header.sourceHash = readU32(data + 20);
-  header.crc32 = readU32(data + 24);
+  header.crc32 = readU32(data + 20);
 
   if (header.headerSize != kHeaderSize) {
     error = ParseError::HEADER_SIZE;

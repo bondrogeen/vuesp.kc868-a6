@@ -105,7 +105,7 @@ const buildPort = (gpio, overrides = {}) => ({
   command: 0,
   isPressed: 0,
   count: 0,
-  empty: 0,
+  debounce: 1,
   valueOld: 0,
   pressStart: 0,
   ...overrides,

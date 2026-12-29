@@ -16,7 +16,6 @@
 struct ScriptCmd {
   uint8_t key;
   uint8_t action;
-  uint8_t flags;
   uint16_t requestId;
   char name[16];
 };
@@ -25,7 +24,6 @@ struct ScriptStatus {
   uint8_t key;
   uint8_t result;
   uint8_t state;
-  uint8_t packError;
   uint16_t requestId;
   uint8_t error;
   uint16_t errorPc;

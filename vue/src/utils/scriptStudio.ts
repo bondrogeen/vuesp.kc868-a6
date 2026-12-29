@@ -1,22 +1,7 @@
 export {
   SCRIPT_STATE,
-  TONE_TAG_CLASS,
-  TONE_DOT_CLASS,
-  getToneTagClass,
-  getToneDotClass,
-  getScriptStatusMeta,
-  isScriptActive,
-  isScriptLoaded,
-  isScriptError,
-  SCRIPT_NAME_MAX_LENGTH,
   SCRIPT_NAME_PATTERN,
-  isValidScriptName,
-  toHexText,
-  getLogText,
-  formatLogLine,
-  copyText,
-  downloadBlob,
-  scrollIntoView,
+  isScriptError,
 } from 'vuesp-components/components';
 
 const BYTES_PER_HEX_LINE = 16;
@@ -59,27 +44,6 @@ const SCRIPT_RESULT_NAMES = [
 
 export const getScriptResultName = (code: number): string =>
   SCRIPT_RESULT_NAMES[code] ?? `Result ${code}`;
-
-const PACK_ERROR_NAMES = [
-  'none',
-  'short pack',
-  'bad magic',
-  'unsupported version',
-  'entry count',
-  'toc size',
-  'toc crc',
-  'bad name',
-  'duplicate name',
-  'out of bounds',
-  'code crc',
-  'overlap',
-  'capacity',
-  'code length',
-  'flags',
-];
-
-export const getPackErrorName = (code: number): string =>
-  PACK_ERROR_NAMES[code] ?? `Pack error ${code}`;
 
 const VM_ERROR_NAMES = [
   'none',

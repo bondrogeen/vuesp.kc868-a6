@@ -3,6 +3,7 @@
 #include <stddef.h>
 
 #include "../diag/diag.h"
+#include "../system/RestartService.h"
 #include "../utils/log.h"
 #include "../utils/text.h"
 #include "../webserver/webserver.h"
@@ -231,14 +232,14 @@ void loopTask(uint32_t now) {
   }
   fileListPoll();
   if (tasks[KEY_REBOOT]) {
+    tasks[KEY_REBOOT] = false;
 #if VUESP_LOG_LEVEL >= 1
     VUESP_LOGLN(1, "[boot] restart requested");
 #endif
     // Give the async web task time to flush the OTA/reboot HTTP response
     // before restarting. On ESP32 the handler runs in a separate task, so an
     // immediate reboot loses the reply.
-    delay(1000);
-    reboot();
+    requestRestart(kRestartDefaultDelayMs);
   }
 
   if (tasks[KEY_SCAN]) {

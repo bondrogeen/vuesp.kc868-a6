@@ -10,6 +10,7 @@
 
 #include "../eeprom/eeprom.h"
 #include "../init/init.h"
+#include "../system/RestartService.h"
 #if VUESP_ETHERNET && defined(ESP32) && !defined(ARDUINO_ESP32C3_DEV) && !defined(ARDUINO_ESP32S3_DEV)
 #include <ETH.h>
 #endif
@@ -73,8 +74,8 @@ static void setWifi(const char* command, Print& out) {
   }
 
   out.println(F("@VUESP:SET:OK"));
-  delay(250);
-  reboot();
+  out.flush();
+  requestRestart(250);
 }
 
 void handleVuespCommand(char* command, Print& out) {
@@ -123,8 +124,8 @@ void handleVuespCommand(char* command, Print& out) {
     settings.ethDhcp = 0;
     saveSettings(settings);
     out.println(F("@VUESP:ETH:SET:OK"));
-    delay(250);
-    reboot();
+    out.flush();
+    requestRestart(250);
 #else
     out.println(F("@VUESP:ETH:ERROR"));
 #endif
@@ -134,8 +135,8 @@ void handleVuespCommand(char* command, Print& out) {
     settings.ethDhcp = 1;
     saveSettings(settings);
     out.println(F("@VUESP:ETH:DHCP:OK"));
-    delay(250);
-    reboot();
+    out.flush();
+    requestRestart(250);
 #else
     out.println(F("@VUESP:ETH:ERROR"));
 #endif

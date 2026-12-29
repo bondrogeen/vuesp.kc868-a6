@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-// Compiles scripts/defaults/*.js into the VSP1 pack embedded in the firmware.
+// Compiles scripts/defaults/*.js into VSF3 script files shipped in the
+// littlefs image under /scripts/<name>.bc, plus a sha256 manifest used by
+// --check. Nothing is embedded in the firmware anymore.
 // Run: node scripts/generators/default-scripts.mjs [--check]
-import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_MANIFEST } from '../../vue/src/lib/script/types.ts';
+import { DEFAULT_MANIFEST } from '../../vue/src/lib/script/profile.ts';
+import { encodeScriptFile, SCRIPT_FILE_VERSION } from '../../vue/src/lib/script/scriptFile.ts';
 
 const requireFromVue = createRequire(new URL('../../vue/package.json', import.meta.url));
 const { compile } = await import(requireFromVue.resolve('vuesp-components/script/core'));
@@ -21,30 +25,12 @@ try {
   console.error('[default-scripts] missing "yaml" dependency; run: cd vue && npm install');
   process.exit(1);
 }
-const outputPath = path.join(root, 'src/generated/defaultScripts.h');
+const manifestPath = path.join(root, 'scripts/defaults/files.generated.json');
+const outputDir = path.join(root, 'data/scripts');
 const check = process.argv.includes('--check');
 
-const PACK_HEADER_SIZE = 14;
-const PACK_ENTRY_SIZE = 25;
-const PACK_NAME_LEN = 16;
-const PACK_MAX_ENTRIES = DEFAULT_MANIFEST.maxScripts;
-const PACK_MAX_CODE = DEFAULT_MANIFEST.maxCodeBytes;
-const PACK_VERSION = 1;
-
-const crcTable = new Uint32Array(256);
-for (let i = 0; i < 256; i++) {
-  let value = i;
-  for (let bit = 0; bit < 8; bit++) {
-    value = value & 1 ? (value >>> 1) ^ 0xedb88320 : value >>> 1;
-  }
-  crcTable[i] = value >>> 0;
-}
-
-const crc32 = (data) => {
-  let crc = 0xffffffff;
-  for (const byte of data) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-};
+const MAX_ENTRIES = DEFAULT_MANIFEST.maxScripts;
+const MAX_CODE = DEFAULT_MANIFEST.maxCodeBytes;
 
 const fail = (message) => {
   console.error(`[default-scripts] ${message}`);
@@ -101,11 +87,11 @@ for (const file of readdirSync(defaultsDir).filter((name) => name.endsWith('.js'
 
 for (const id of enabledModules) {
   const dir = path.join(root, 'config/modules', id, 'examples');
-  const manifestPath = path.join(dir, 'manifest.yaml');
-  if (!existsSync(manifestPath)) continue;
+  const manifestYaml = path.join(dir, 'manifest.yaml');
+  if (!existsSync(manifestYaml)) continue;
   let parsed;
   try {
-    parsed = YAML.parse(readFileSync(manifestPath, 'utf8')) ?? {};
+    parsed = YAML.parse(readFileSync(manifestYaml, 'utf8')) ?? {};
   } catch (error) {
     fail(`config/modules/${id}/examples/manifest.yaml: ${error.message}`);
     continue;
@@ -135,8 +121,8 @@ for (const id of enabledModules) {
   }
 }
 
-if (sources.length > PACK_MAX_ENTRIES) {
-  fail(`too many scripts: ${sources.length}, max ${PACK_MAX_ENTRIES}`);
+if (sources.length > MAX_ENTRIES) {
+  fail(`too many scripts: ${sources.length}, max ${MAX_ENTRIES}`);
 }
 
 const seenNames = new Set();
@@ -154,67 +140,42 @@ const scripts = sources.map((entry) => {
     }
     process.exit(1);
   }
-  if (result.bytecode.length > PACK_MAX_CODE) {
-    fail(`${entry.file}: ${result.bytecode.length} bytes, max ${PACK_MAX_CODE}`);
+  if (result.bytecode.length > MAX_CODE) {
+    fail(`${entry.file}: ${result.bytecode.length} bytes, max ${MAX_CODE}`);
   }
-  return { name: entry.name, code: Buffer.from(result.bytecode) };
+  return { name: entry.name, code: encodeScriptFile(result.bytecode, entry.source, MAX_CODE) };
 });
 
-const tocSize = scripts.length * PACK_ENTRY_SIZE;
-const toc = Buffer.alloc(tocSize);
-let codeOffset = PACK_HEADER_SIZE + tocSize;
-
-for (let index = 0; index < scripts.length; index++) {
-  const script = scripts[index];
-  const offset = index * PACK_ENTRY_SIZE;
-  toc.write(script.name, offset, PACK_NAME_LEN - 1, 'ascii');
-  toc.writeUInt8(0, offset + 16); // flags
-  toc.writeUInt16LE(codeOffset, offset + 17);
-  toc.writeUInt16LE(script.code.length, offset + 19);
-  toc.writeUInt32LE(crc32(script.code), offset + 21);
-  codeOffset += script.code.length;
-}
-
-const header = Buffer.alloc(PACK_HEADER_SIZE);
-header.write('VSP1', 0, 'ascii');
-header.writeUInt8(PACK_VERSION, 4);
-header.writeUInt8(scripts.length, 5);
-header.writeUInt8(0, 6); // pack flags
-header.writeUInt8(0, 7); // reserved
-header.writeUInt16LE(tocSize, 8);
-header.writeUInt32LE(crc32(toc), 10);
-
-const pack = Buffer.concat([header, toc, ...scripts.map((script) => script.code)]);
-
-const bytes = Array.from(pack);
-const rows = [];
-for (let i = 0; i < bytes.length; i += 12) {
-  rows.push(`  ${bytes.slice(i, i + 12).map((value) => `0x${value.toString(16).padStart(2, '0')}`).join(', ')}`);
-}
-
-const content = `#ifndef VUESP_DEFAULT_SCRIPTS_H
-#define VUESP_DEFAULT_SCRIPTS_H
-
-#include <stdint.h>
-
-// AUTO-GENERATED from scripts/defaults/*.js — do not edit by hand.
-// Run: node scripts/generators/default-scripts.mjs
-
-static const uint8_t kDefaultScriptPack[] = {
-${rows.join(',\n')}
-};
-static const uint16_t kDefaultScriptPackSize = ${pack.length};
-
-#endif
-`;
+const content = JSON.stringify(
+  {
+    version: SCRIPT_FILE_VERSION,
+    files: scripts.map(({ name, code }) => ({
+      name: name + '.bc',
+      sha256: createHash('sha256').update(code).digest('hex'),
+    })),
+  },
+  null,
+  2,
+) + '\n';
 
 if (check) {
-  const current = existsSync(outputPath) ? readFileSync(outputPath, 'utf8') : '';
+  const current = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf8') : '';
   if (current !== content) {
-    fail(`${path.relative(root, outputPath)} is out of date`);
+    fail(`${path.relative(root, manifestPath)} is out of date`);
   }
-  console.log(`[default-scripts] ${scripts.length} scripts, ${pack.length} bytes, up to date`);
+  console.log(`[default-scripts] ${scripts.length} scripts, manifest up to date`);
 } else {
-  writeFileSync(outputPath, content);
-  console.log(`[default-scripts] ${scripts.length} scripts, ${pack.length} bytes -> ${path.relative(root, outputPath)}`);
+  const nextNames = new Set(scripts.map((script) => `${script.name}.bc`));
+  mkdirSync(outputDir, { recursive: true });
+  for (const file of readdirSync(outputDir)) {
+    if (!file.endsWith('.bc')) continue;
+    if (!nextNames.has(file)) {
+      fail(`data/scripts/${file}: unexpected .bc file, refusing to remove a possible user script`);
+    }
+  }
+  for (const script of scripts) {
+    writeFileSync(path.join(outputDir, `${script.name}.bc`), script.code);
+  }
+  writeFileSync(manifestPath, content);
+  console.log(`[default-scripts] ${scripts.length} scripts -> ${path.relative(root, outputDir)}`);
 }

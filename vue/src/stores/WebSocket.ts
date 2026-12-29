@@ -1,37 +1,46 @@
-import type { IWebSocket, TMessage } from '../types/types.ts';
-import { KEY, MODULES } from '@/generated/protocol';
-import type { TKey } from '@/generated/protocol';
-import { compareSchemaMask } from '@/utils/schemaMask.ts';
+import type { IWebSocket } from '../types/types.ts';
+import { KEY } from '@/generated/protocol';
+import type { TKey, TMessage } from '@/generated/protocol';
+import type { TTypedMessageArgs } from '@/device/protocol/codec';
+import { DeviceClient } from '@/device/DeviceClient';
+import { createDeviceTransport } from '@/device/transport/registry';
 
 import { defineStore } from 'pinia';
 import { useWebSocketStore } from './WebSocketStore.ts';
 import { useAppStore } from './AppStore.ts';
 
-import { struct, event } from '@/assets/js/';
+import { event } from '@/assets/js/';
 
 const log = (...arg: any) => (process.env.NODE_ENV === 'development' ? console.log(arg) : null);
 
-// Both warnings are reported once per page session: a mismatched device keeps
-// sending the same frames, and repeating the message would flood the console.
-let maskReported = false;
-let decodeReported = false;
+let deviceClient: DeviceClient | null = null;
 
-const listOrDash = (modules: readonly string[]): string => (modules.length ? modules.join(', ') : '—');
+const createAppDeviceClient = (): DeviceClient =>
+  new DeviceClient(createDeviceTransport(), {
+    getDeviceModules: () => useAppStore().modules,
+    onSchemaMismatch: (details) => {
+      const app = useAppStore();
+      if (typeof app.setNotification === 'function') {
+        app.setNotification({ color: 2, text: `Схема протокола не совпадает с прошивкой (${details}).` });
+      }
+    },
+  });
 
-const reportSchemaMask = (missing: string[], extra: string[]): void => {
-  const details = `нет в прошивке: ${listOrDash(missing)}; лишние: ${listOrDash(extra)}`;
-  console.warn(
-    `[ws] маска модулей не совпадает: веб-сборка ждёт [${listOrDash(MODULES)}], устройство отдаёт другую конфигурацию (${details}). Кадры могут не декодироваться.`,
-  );
-  const app = useAppStore();
-  if (typeof app.setNotification === 'function') {
-    app.setNotification({ color: 2, text: `Схема протокола не совпадает с прошивкой (${details}).` });
-  }
+/** Shared transport + protocol client for the current page. */
+export const getDeviceClient = (): DeviceClient => {
+  if (!deviceClient) deviceClient = createAppDeviceClient();
+  return deviceClient;
 };
 
+export const resetDeviceClient = (): void => {
+  deviceClient = null;
+};
+
+export const CONNECTION_STALE_MS = 30000;
+
 const initialState = (): IWebSocket => ({
-  socket: null,
-  pingClient: 5000,
+  connectionState: 'idle',
+  pingClient: 0,
   pingDevice: 0,
   isInit: false,
   infoLoaded: false,
@@ -48,71 +57,66 @@ export const useWebSocket = defineStore('webSocket', {
       this.isInit = true;
     },
     requestInfo() {
-      if (!this.socket || this.socket.readyState !== WebSocket.OPEN) return;
-      const buffer = struct.set(KEY.INFO);
-      if (buffer) this.socket.send(buffer);
+      const client = getDeviceClient();
+      if (!client.isOpen) return;
+      client.request(KEY.INFO);
+    },
+    onConnecting() {
+      this.connectionState = 'connecting';
+    },
+    onReconnecting() {
+      this.connectionState = 'reconnecting';
+    },
+    onStale() {
+      if (this.connectionState !== 'connected') return;
+      this.connectionState = 'stale';
+      event.emit('connected', false);
+    },
+    disconnect() {
+      this.connectionState = 'disconnected';
+      event.emit('connected', false);
     },
     onopen() {
+      this.connectionState = 'connected';
       this.pingDevice = Date.now();
       this.pingClient = Date.now();
       this.init();
       event.emit('connected', true);
     },
-    onmessage(message: MessageEvent) {
+    onmessage(message: TMessage) {
       this.pingDevice = Date.now();
-      if (message.data instanceof ArrayBuffer) {
-        // A web build can be paired with other firmware during a partial
-        // update: compare the module masks first, so a mismatch is explained
-        // instead of only surfacing as undecodable frames.
-        if (!maskReported) {
-          maskReported = true;
-          const deviceModules = useAppStore().modules;
-          const check = compareSchemaMask(MODULES, Array.isArray(deviceModules) ? deviceModules : []);
-          if (check.missing.length || check.extra.length) reportSchemaMask(check.missing, check.extra);
-        }
-
-        // Ignore frames whose struct layout does not match, but say why once.
-        let data: TMessage | undefined;
-        try {
-          data = struct.get(message.data) as TMessage;
-        } catch (error) {
-          if (!decodeReported) {
-            decodeReported = true;
-            console.warn(
-              '[ws] кадр не декодирован: схема протокола не совпадает с прошивкой/веб-сборкой. Кадры пропускаются до совпадения версий.',
-              error,
-            );
-          }
-          return;
-        }
-        if (data) {
-          const { object, key } = data;
-          if (key !== KEY.PING) log(object, key);
-          if (key === KEY.INFO) this.infoLoaded = true;
-          useWebSocketStore().onMessage(data);
-        }
-      }
+      const { object, key } = message;
+      if (key !== KEY.PING) log(object, key);
+      if (key === KEY.INFO) this.infoLoaded = true;
+      useWebSocketStore().onMessage(message);
     },
-    onclose(data: any) {
-      event.emit('connected', false);
+    onclose(data: unknown) {
+      this.disconnect();
       log(data);
     },
-    onerror(data: any) {
-      event.emit('connected', false);
+    onerror(data: unknown) {
+      this.disconnect();
       log(data);
     },
     onSend(key: TKey | number, object?: object) {
       log(key, object);
-      if (this.socket && this.socket.readyState === WebSocket.OPEN && this.isConnect) {
-        const buffer = struct.set(key, object as Record<string, unknown> | undefined);
-        if (buffer) this.socket.send(buffer);
-      }
+      const client = getDeviceClient();
+      if (client.isOpen && this.isConnect) client.sendFrame(key, object);
+    },
+    sendMessage(...args: TTypedMessageArgs): boolean {
+      log(args[0], args[1]);
+      const client = getDeviceClient();
+      if (!client.isOpen || !this.isConnect) return false;
+      return client.send(...args);
     },
     onPing() {
       this.pingClient = Date.now();
     },
   },
   getters: {
-    isConnect: (state) => state.pingClient - state.pingDevice < 30000,
+    isStale: (state) =>
+      state.connectionState === 'connected' && state.pingClient - state.pingDevice >= CONNECTION_STALE_MS,
+    isConnect: (state) =>
+      state.connectionState === 'connected' && state.pingClient - state.pingDevice < CONNECTION_STALE_MS,
   },
 });

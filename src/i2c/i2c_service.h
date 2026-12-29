@@ -12,6 +12,8 @@ uint16_t i2cServiceFrequencyKhz();
 bool i2cServiceReady();
 
 void setupI2c();
+void setupI2cModule();
+void setupI2cScriptModule();
 void loopI2c(uint32_t now);
 void onWsEventI2c(void* arg, uint8_t* data, size_t len, uint32_t clientId, uint8_t task);
 

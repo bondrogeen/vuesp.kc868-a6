@@ -15,10 +15,10 @@ static void expect(bool condition, const char* message) {
   }
 }
 
-// Byte-for-byte output of GET /api/vm/capabilities on the device before F9
-// (manifest with 16 functions and 14 events).
+// Byte-for-byte output of GET /api/vm/capabilities on the device.
+// Generated manifest: 17 functions and 14 events.
 static const char kCapabilitiesExpected[] =
-    "{\"vm\":1,\"maxScripts\":15,\"cacheSlots\":6,\"maxCodeBytes\":512,\"maxStack\":64,\"vars\":{\"u\":10,\"i\":10,\"f\":5,\"s\":2,\"a\":5,\"p\":40,\"e\":4,\"c\":4},\"maxStringLen\":32,\"maxArrayLen\":64,\"functions\":[{\"id\":6,\"name\":\"input\",\"min\":1,\"max\":1,\"ret\":\"uint\"},{\"id\":7,\"name\":\"output\",\"min\":1,\"max\":2,\"ret\":\"uint\"},{\"id\":1,\"name\":\"fade\",\"min\":3,\"max\":3,\"ret\":\"int\"},{\"id\":2,\"name\":\"udp\",\"min\":2,\"max\":2,\"ret\":\"int\"},{\"id\":3,\"name\":\"subscribe\",\"min\":2,\"max\":3,\"ret\":\"int\"},{\"id\":4,\"name\":\"unsubscribe\",\"min\":1,\"max\":2,\"ret\":\"int\"},{\"id\":8,\"name\":\"udpData\",\"min\":1,\"max\":1,\"ret\":\"any\"},{\"id\":14,\"name\":\"ds\",\"min\":1,\"max\":1,\"ret\":\"float\"},{\"id\":15,\"name\":\"dsCount\",\"min\":0,\"max\":0,\"ret\":\"uint\"},{\"id\":23,\"name\":\"i2cScan\",\"min\":0,\"max\":0,\"ret\":\"array\"},{\"id\":24,\"name\":\"i2cRead\",\"min\":2,\"max\":3,\"ret\":\"array\"},{\"id\":25,\"name\":\"i2cWrite\",\"min\":2,\"max\":3,\"ret\":\"int\"},{\"id\":9,\"name\":\"mbRead\",\"min\":2,\"max\":3,\"ret\":\"any\"},{\"id\":10,\"name\":\"mbWrite\",\"min\":3,\"max\":4,\"ret\":\"int\"},{\"id\":11,\"name\":\"mbWritable\",\"min\":2,\"max\":3,\"ret\":\"int\"},{\"id\":12,\"name\":\"mbQuality\",\"min\":1,\"max\":1,\"ret\":\"int\"}],\"events\":[{\"id\":1,\"name\":\"btn\",\"params\":2},{\"id\":2,\"name\":\"btn_c\",\"params\":3},{\"id\":3,\"name\":\"btn_l\",\"params\":2},{\"id\":4,\"name\":\"btn_r\",\"params\":2},{\"id\":5,\"name\":\"port\",\"params\":2},{\"id\":6,\"name\":\"time\",\"params\":2},{\"id\":7,\"name\":\"port_c\",\"params\":3},{\"id\":8,\"name\":\"port_l\",\"params\":2},{\"id\":9,\"name\":\"port_r\",\"params\":2},{\"id\":10,\"name\":\"udp\",\"params\":3},{\"id\":30,\"name\":\"remote\",\"params\":0},{\"id\":20,\"name\":\"modbus_read\",\"params\":3},{\"id\":21,\"name\":\"modbus_write\",\"params\":3},{\"id\":22,\"name\":\"modbus_error\",\"params\":2}],\"limits\":{\"instrPerTick\":32,\"usPerTick\":300,\"updateBudgetUs\":3000}}";
+    "{\"vm\":1,\"maxScripts\":15,\"cacheSlots\":6,\"maxCodeBytes\":512,\"maxStack\":64,\"vars\":{\"u\":10,\"i\":10,\"f\":5,\"s\":2,\"a\":5,\"p\":40,\"e\":4,\"c\":4},\"maxStringLen\":32,\"maxArrayLen\":64,\"functions\":[{\"id\":6,\"name\":\"input\",\"min\":1,\"max\":1,\"ret\":\"uint\"},{\"id\":7,\"name\":\"output\",\"min\":1,\"max\":2,\"ret\":\"uint\"},{\"id\":1,\"name\":\"fade\",\"min\":3,\"max\":3,\"ret\":\"int\"},{\"id\":2,\"name\":\"udp\",\"min\":2,\"max\":2,\"ret\":\"int\"},{\"id\":3,\"name\":\"subscribe\",\"min\":2,\"max\":3,\"ret\":\"int\"},{\"id\":4,\"name\":\"unsubscribe\",\"min\":1,\"max\":2,\"ret\":\"int\"},{\"id\":5,\"name\":\"emit\",\"min\":2,\"max\":2,\"ret\":\"int\"},{\"id\":8,\"name\":\"getData\",\"min\":1,\"max\":1,\"ret\":\"any\"},{\"id\":14,\"name\":\"ds\",\"min\":1,\"max\":1,\"ret\":\"float\"},{\"id\":15,\"name\":\"dsCount\",\"min\":0,\"max\":0,\"ret\":\"uint\"},{\"id\":23,\"name\":\"i2cScan\",\"min\":0,\"max\":0,\"ret\":\"array\"},{\"id\":24,\"name\":\"i2cRead\",\"min\":2,\"max\":3,\"ret\":\"array\"},{\"id\":25,\"name\":\"i2cWrite\",\"min\":2,\"max\":3,\"ret\":\"int\"},{\"id\":9,\"name\":\"mbRead\",\"min\":2,\"max\":3,\"ret\":\"any\"},{\"id\":10,\"name\":\"mbWrite\",\"min\":3,\"max\":4,\"ret\":\"int\"},{\"id\":11,\"name\":\"mbWritable\",\"min\":2,\"max\":3,\"ret\":\"int\"},{\"id\":12,\"name\":\"mbQuality\",\"min\":1,\"max\":1,\"ret\":\"int\"}],\"events\":[{\"id\":1,\"name\":\"btn\",\"params\":2},{\"id\":2,\"name\":\"btn_c\",\"params\":3},{\"id\":3,\"name\":\"btn_l\",\"params\":2},{\"id\":4,\"name\":\"btn_r\",\"params\":2},{\"id\":5,\"name\":\"port\",\"params\":2},{\"id\":6,\"name\":\"time\",\"params\":2},{\"id\":7,\"name\":\"port_c\",\"params\":3},{\"id\":8,\"name\":\"port_l\",\"params\":2},{\"id\":9,\"name\":\"port_r\",\"params\":2},{\"id\":10,\"name\":\"udp\",\"params\":3},{\"id\":30,\"name\":\"remote\",\"params\":0},{\"id\":20,\"name\":\"modbus_read\",\"params\":3},{\"id\":21,\"name\":\"modbus_write\",\"params\":3},{\"id\":22,\"name\":\"modbus_error\",\"params\":2}],\"limits\":{\"instrPerTick\":32,\"usPerTick\":300,\"updateBudgetUs\":3000}}";
 
 // Byte-for-byte output of GET /api/vm/list with the three factory scripts
 // (92 bytes).
@@ -119,7 +119,6 @@ static void testCapabilitiesWorstCase() {
     events[i].params = 255;
     events[i].args = nullptr;
     events[i].description = nullptr;
-    events[i].dynamicArgs = false;
   }
   Capabilities caps = makeCaps();
   caps.vmVersion = 255;
@@ -186,19 +185,19 @@ static void testScriptListOverflow() {
 }
 
 static void testScriptListMaxEntries() {
-  ScriptListEntry entries[kPackMaxEntries];
-  for (uint8_t i = 0; i < kPackMaxEntries; i++) {
-    memset(entries[i].name, 'a' + (i % 26), kPackNameLen);
-    entries[i].name[kPackNameLen] = '\0';
+  ScriptListEntry entries[kMaxSavedScripts];
+  for (uint8_t i = 0; i < kMaxSavedScripts; i++) {
+    memset(entries[i].name, 'a' + (i % 26), kMaxScriptNameLen - 1);
+    entries[i].name[kMaxScriptNameLen - 1] = '\0';
     entries[i].state = 255;
   }
   char buf[kListJsonBytes];
   const size_t len =
-      formatScriptList(buf, sizeof(buf), entries, kPackMaxEntries);
-  // 2 brackets + kPackMaxEntries entries of 39 bytes + kPackMaxEntries - 1
+      formatScriptList(buf, sizeof(buf), entries, kMaxSavedScripts);
+  // 2 brackets + kMaxSavedScripts entries of 38 bytes + kMaxSavedScripts - 1
   // separators.
   const size_t expected =
-      2 + (size_t)kPackMaxEntries * 39 + (size_t)kPackMaxEntries - 1;
+      2 + (size_t)kMaxSavedScripts * 38 + (size_t)kMaxSavedScripts - 1;
   expect(len == expected, "list max entries length");
   expect(len < kListJsonBytes, "list max entries has room for NUL");
   expect(buf[0] == '[' && buf[len - 1] == ']', "list max entries brackets");

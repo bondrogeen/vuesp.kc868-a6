@@ -4,17 +4,31 @@ CXX ?= g++
 CXXFLAGS := -std=c++11 -DVUESP_LOG_LEVEL=3
 INCLUDES := -I.. -I.
 
+REMOTE_EVENTS_CORE_SOURCES := \
+	../discovery/RemoteEvents.cpp \
+	../discovery/RemoteEventsPublisher.cpp \
+	../discovery/RemoteEventsSubscriber.cpp \
+	../discovery/RemoteEventsScript.cpp
+
 BYTECODE_SOURCES := \
 	../runner/bytecode/BytecodeFormat.cpp \
 	../runner/bytecode/BytecodeInstruction.cpp \
 	../runner/bytecode/BytecodeVerifier.cpp \
 	../runner/bytecode/VariablePool.cpp \
 	../runner/bytecode/OpMath.cpp \
-	../runner/bytecode/BytecodeVM.cpp
+	../runner/bytecode/BytecodeVM.cpp \
+	../runner/bytecode/BytecodeVMValues.cpp \
+	../runner/bytecode/BytecodeVMVariables.cpp \
+	../runner/bytecode/BytecodeVMCalls.cpp \
+	../runner/bytecode/BytecodeVMEvents.cpp
 
-PACK_SOURCES := \
-	../runner/bytecode/BytecodeFormat.cpp \
-	../runner/bytecode/BytecodePack.cpp
+SCRIPT_FILES_SOURCES := \
+	../runner/bytecode/ScriptFiles.cpp \
+	../runner/bytecode/BytecodeService.cpp \
+	../runner/bytecode/BytecodeJson.cpp \
+	../data/DataRegistry.cpp \
+	$(BYTECODE_SOURCES) \
+	$(REMOTE_EVENTS_CORE_SOURCES)
 
 DATA_SOURCES := ../data/DataRegistry.cpp
 
@@ -28,7 +42,7 @@ SERVICE_PINS_SOURCES := ../gpio/servicePins.cpp
 
 CONFIG_FORMAT_SOURCES := ../config/ConfigFormat.cpp
 
-DISCOVERY_SOURCES := ../discovery/protocol/DeviceProtocol.cpp ../discovery/RemoteEvents.cpp
+DISCOVERY_SOURCES := ../discovery/protocol/DeviceProtocol.cpp $(REMOTE_EVENTS_CORE_SOURCES)
 
 TEXT_RPC_SOURCES := $(DISCOVERY_SOURCES) ../discovery/TextRpc.cpp ../discovery/PeerRpcProxy.cpp
 
@@ -36,13 +50,17 @@ REMOTE_EVENTS_SOURCES := $(DISCOVERY_SOURCES)
 
 BUILD := $(CXX) $(CXXFLAGS) $(INCLUDES)
 
-all: test_bytecode test_bytecode_pack test_data test_bytecode_json test_modbus test_config_format test_i2c test_service_pins test_gpio_debounce test_discovery test_text_rpc test_remote_events test_input
+CONFIG_STORE_SOURCES := ../config/ConfigStore.cpp ../config/ConfigFormat.cpp
 
-test_bytecode: test_bytecode.cpp arduino_stub.cpp arduino_stub.h $(BYTECODE_SOURCES) ../discovery/RemoteEvents.cpp
-	$(BUILD) -o $@ test_bytecode.cpp arduino_stub.cpp $(BYTECODE_SOURCES) ../discovery/RemoteEvents.cpp
+RESTART_SERVICE_SOURCES := ../system/RestartService.cpp
 
-test_bytecode_pack: test_bytecode_pack.cpp $(PACK_SOURCES)
-	$(BUILD) -o $@ test_bytecode_pack.cpp $(PACK_SOURCES)
+all: test_bytecode test_script_files test_data test_bytecode_json test_modbus test_config_format test_i2c test_service_pins test_gpio_debounce test_discovery test_text_rpc test_remote_events test_config_store test_restart_service test_timing test_input
+
+test_bytecode: test_bytecode.cpp arduino_stub.cpp arduino_stub.h $(BYTECODE_SOURCES) $(REMOTE_EVENTS_CORE_SOURCES)
+	$(BUILD) -o $@ test_bytecode.cpp arduino_stub.cpp $(BYTECODE_SOURCES) $(REMOTE_EVENTS_CORE_SOURCES)
+
+test_script_files: test_script_files.cpp arduino_stub.cpp arduino_stub.h stubs/Arduino.h stubs/LittleFS.h ../runner/bytecode/ScriptFiles.h fixtures/bytecode_vectors.h fixtures/script_files.h $(SCRIPT_FILES_SOURCES)
+	$(BUILD) -Istubs -o $@ test_script_files.cpp arduino_stub.cpp $(SCRIPT_FILES_SOURCES)
 
 test_data: test_data.cpp $(DATA_SOURCES)
 	$(BUILD) -o $@ test_data.cpp $(DATA_SOURCES)
@@ -74,12 +92,21 @@ test_text_rpc: test_text_rpc.cpp arduino_stub.cpp arduino_stub.h $(TEXT_RPC_SOUR
 test_remote_events: test_remote_events.cpp arduino_stub.cpp arduino_stub.h $(REMOTE_EVENTS_SOURCES)
 	$(BUILD) -o $@ test_remote_events.cpp arduino_stub.cpp $(REMOTE_EVENTS_SOURCES)
 
+test_config_store: test_config_store.cpp arduino_stub.cpp arduino_stub.h stubs/Arduino.h stubs/LittleFS.h $(CONFIG_STORE_SOURCES)
+	$(BUILD) -Istubs -o $@ test_config_store.cpp arduino_stub.cpp $(CONFIG_STORE_SOURCES)
+
+test_restart_service: test_restart_service.cpp arduino_stub.cpp arduino_stub.h stubs/Arduino.h stubs/LittleFS.h $(RESTART_SERVICE_SOURCES) $(CONFIG_STORE_SOURCES)
+	$(BUILD) -Istubs -o $@ test_restart_service.cpp arduino_stub.cpp $(RESTART_SERVICE_SOURCES) $(CONFIG_STORE_SOURCES)
+
+test_timing: test_timing.cpp arduino_stub.cpp arduino_stub.h stubs/Arduino.h ../utils/uptime.h ../diag/diag.h ../const/protocol.h
+	$(BUILD) -Istubs -DVUESP_SCRIPT=0 -DVUESP_DISCOVERY=0 -o $@ test_timing.cpp arduino_stub.cpp ../diag/diag.cpp
+
 test_input: test_input.cpp ../device/input.h ../gpio/button.h
 	$(BUILD) -o $@ test_input.cpp
 
 run: all
 	./test_bytecode
-	./test_bytecode_pack
+	./test_script_files
 	./test_data
 	./test_bytecode_json
 	./test_modbus
@@ -90,9 +117,12 @@ run: all
 	./test_discovery
 	./test_text_rpc
 	./test_remote_events
+	./test_config_store
+	./test_restart_service
+	./test_timing
 	./test_input
 
 clean:
-	rm -f test_bytecode test_bytecode_pack test_data test_bytecode_json test_modbus test_i2c test_service_pins test_config_format test_gpio_debounce test_discovery test_text_rpc test_remote_events test_input
+	rm -f test_bytecode test_script_files test_data test_bytecode_json test_modbus test_i2c test_service_pins test_config_format test_gpio_debounce test_discovery test_text_rpc test_remote_events test_config_store test_restart_service test_timing test_input
 
 .PHONY: all run clean

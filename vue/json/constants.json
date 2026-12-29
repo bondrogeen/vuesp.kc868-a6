@@ -32,7 +32,7 @@
     }
   },
   "args": {
-    "udpData": [
+    "getData": [
       "udp"
     ]
   }

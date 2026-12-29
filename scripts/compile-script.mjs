@@ -1,17 +1,18 @@
 #!/usr/bin/env node
-// Compile a JavaScript-like ScriptRunner source file to a VBC1 container.
-// Usage: node scripts/compile-script.mjs <source.js> <output.vbc>
+// Compile a ScriptRunner source file to a VSF3 script file (VBC container + source).
+// Usage: node scripts/compile-script.mjs <source.js> <output.bc>
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 
-import { DEFAULT_MANIFEST } from '../vue/src/lib/script/types.ts';
+import { DEFAULT_MANIFEST } from '../vue/src/lib/script/profile.ts';
+import { encodeScriptFile } from '../vue/src/lib/script/scriptFile.ts';
 
 const requireFromVue = createRequire(new URL('../vue/package.json', import.meta.url));
 const { compile } = await import(requireFromVue.resolve('vuesp-components/script/core'));
 
 const [input, output] = process.argv.slice(2);
 if (!input || !output) {
-  console.error('Usage: node scripts/compile-script.mjs <source.js> <output.vbc>');
+  console.error('Usage: node scripts/compile-script.mjs <source.js> <output.bc>');
   process.exit(1);
 }
 
@@ -24,5 +25,6 @@ if (!result.ok || !result.bytecode) {
   process.exit(1);
 }
 
-fs.writeFileSync(output, result.bytecode);
-console.log(`Wrote ${output} (${result.bytecode.length} bytes, stack ${result.stats?.stackMax ?? '?'})`);
+const file = encodeScriptFile(result.bytecode, source, DEFAULT_MANIFEST.maxCodeBytes);
+fs.writeFileSync(output, file);
+console.log(`Wrote ${output} (${file.length} bytes, code ${result.bytecode.length}, stack ${result.stats?.stackMax ?? '?'})`);

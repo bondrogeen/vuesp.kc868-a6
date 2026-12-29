@@ -5,7 +5,7 @@
 
 // Optional board hooks. The template returns "no board data"; a device
 // project can override them in its own .cpp to expose PCF8574/relay inputs
-// and outputs without forking modbus.cpp.
+// and outputs without forking the Modbus module.
 bool modbusBoardReadInput(uint16_t index);
 bool modbusBoardReadOutput(uint16_t index);
 bool modbusBoardWriteOutput(uint16_t index, bool on);

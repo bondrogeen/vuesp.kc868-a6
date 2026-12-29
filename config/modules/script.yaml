@@ -18,6 +18,16 @@ firmware:
   srcFilter:
     exclude:
       - runner/*
+  lifecycle:
+    order: 70
+    include: src/runner/runner.h
+    setup:
+      call: setupScript
+      stage: setup-after-server
+    loop:
+      call: loopScript
+      stage: loop-after-wifi
+    time: emitScriptTimeEvent
   protocol:
     file: src/runner/protocol.h
     structs: [ScriptCmd, ScriptStatus, Vars]

@@ -15,6 +15,17 @@ const uint8_t REMOTE_EVENT_PACKET_SUBSCRIBE = 0x08;
 const uint8_t REMOTE_EVENT_PACKET_UNSUBSCRIBE = 0x09;
 const uint8_t REMOTE_EVENT_PACKET_EVENT = 0x0A;
 
+// EVENT payload kinds after the common header, target id and name.
+const uint8_t REMOTE_EVENT_KIND_ARGS = 0;
+const uint8_t REMOTE_EVENT_KIND_VALUE = 1;
+
+// Typed value payload kinds for REMOTE_EVENT_KIND_VALUE.
+const uint8_t REMOTE_VALUE_TEXT = 0;
+const uint8_t REMOTE_VALUE_INT = 1;
+const uint8_t REMOTE_VALUE_UINT = 2;
+const uint8_t REMOTE_VALUE_FLOAT = 3;
+const uint8_t REMOTE_VALUE_BYTES = 4;
+
 const size_t REMOTE_EVENT_NAME_MAX = 16;
 const uint8_t REMOTE_EVENT_MAX_ARGS = 4;
 const uint16_t REMOTE_EVENT_FILTER_ANY = 0xFFFF;
@@ -67,6 +78,11 @@ void remoteEventNameStore(char out[REMOTE_EVENT_NAME_MAX], const char* name,
 bool remoteEventNameEquals(const char stored[REMOTE_EVENT_NAME_MAX],
                            const char* name, uint8_t length);
 
+// Typed value validation shared by EVENT kind 1, `emit()` and UDP payloads:
+// text <= MAX_STRING_LEN-1, bytes <= MAX_ARRAY_SIZE, numeric exactly 4 bytes.
+bool remoteEventValueValid(uint8_t valueType, const uint8_t* payload,
+                           uint16_t payloadLen);
+
 struct RemoteSubscribePacket {
   uint32_t sourceId;
   uint32_t targetId;
@@ -89,13 +105,18 @@ struct RemoteEventPacket {
   uint32_t targetId;
   char name[REMOTE_EVENT_NAME_MAX];
   uint8_t nameLen;
+  // kind 0: int args; kind 1: typed value payload.
+  uint8_t kind;
   uint8_t count;
   int32_t args[REMOTE_EVENT_MAX_ARGS];
+  uint8_t valueType;
+  const uint8_t* payload;
+  uint16_t payloadLen;
 };
 
 // Max EVENT frame is 5 (header) + 4 (target) + 1 (nameLen) + 16 (name) +
-// 1 (count) + 4 * 4 (args) = 43 bytes.
-const size_t REMOTE_EVENT_MAX_FRAME_SIZE = 43;
+// 1 (kind) + 1 (valueType) + 64 (bytes payload) = 92 bytes.
+const size_t REMOTE_EVENT_MAX_FRAME_SIZE = 92;
 
 size_t encodeRemoteSubscribeFrame(uint8_t* out, size_t capacity,
                                   uint32_t sourceId, uint32_t targetId,
@@ -108,6 +129,11 @@ size_t encodeRemoteEventFrame(uint8_t* out, size_t capacity, uint32_t sourceId,
                               uint32_t targetId, const char* name,
                               uint8_t nameLen, const int32_t* args,
                               uint8_t count);
+size_t encodeRemoteEventValueFrame(uint8_t* out, size_t capacity,
+                                   uint32_t sourceId, uint32_t targetId,
+                                   const char* name, uint8_t nameLen,
+                                   uint8_t valueType, const uint8_t* payload,
+                                   uint16_t payloadLen);
 
 bool decodeRemoteSubscribeFrame(const uint8_t* data, size_t length,
                                 RemoteSubscribePacket& out);
@@ -130,6 +156,10 @@ class RemoteEventPublisher {
   using DeliveryCallback = std::function<void(uint32_t peerId, const char* name,
                                               uint8_t nameLen, uint8_t count,
                                               const int32_t* args)>;
+  using TypedDeliveryCallback =
+      std::function<void(uint32_t peerId, const char* name, uint8_t nameLen,
+                         uint8_t valueType, const uint8_t* payload,
+                         uint16_t payloadLen)>;
 
   RemoteEventPublisher();
 
@@ -147,6 +177,12 @@ class RemoteEventPublisher {
   size_t publish(const char* name, size_t nameLen, uint8_t count,
                  const int32_t* args, uint32_t now,
                  const DeliveryCallback& deliver);
+
+  // Publishes one typed value (`emit()`); matching subscriptions are selected
+  // by name only because the script API has no filter. Returns deliveries.
+  size_t publishTyped(const char* name, size_t nameLen, uint8_t valueType,
+                      const uint8_t* payload, uint16_t payloadLen,
+                      uint32_t now, const TypedDeliveryCallback& deliver);
 
   size_t count() const { return _count; }
   const Entry* entryAt(size_t index) const;

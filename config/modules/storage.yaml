@@ -19,6 +19,10 @@ firmware:
   srcFilter:
     exclude:
       - storage/*
+  lifecycle:
+    order: 20
+    include: src/storage/sd_manager.h
+    setup: setupStorage
 
 web:
   locales:

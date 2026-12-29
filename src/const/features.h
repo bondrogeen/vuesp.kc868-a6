@@ -4,7 +4,9 @@
 #include "../generated/vuespConfig.h"
 
 // Feature flags come from vuesp.config.yaml through the generated header.
-// A build flag such as -DVUESP_MODBUS=1 can still override the generated value.
+// A build flag such as -DVUESP_MODBUS=1 overrides only the generated #define:
+// module composition, lifecycle and source filters still come from
+// vuesp.config.yaml, so it cannot enable a disabled module.
 //
 // Sources of disabled features remain in the repository; the feature is either
 // excluded from the build or guarded by #if VUESP_*.

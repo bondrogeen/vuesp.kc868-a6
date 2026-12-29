@@ -1,0 +1,29 @@
+{
+  "version": 3,
+  "files": [
+    {
+      "name": "boot.bc",
+      "sha256": "d2c0a5099e5582ee63843447e05c4976058852e933043b75bea706db93a8315b"
+    },
+    {
+      "name": "master_scenario.bc",
+      "sha256": "f2d205005f656f0eb7c6a2fa84aa81f0bae63918c818f479ffe7b8817cb7ea27"
+    },
+    {
+      "name": "relay_demo.bc",
+      "sha256": "7252faef692c9e48728ad359c0f9f48775e3ff9bfef7ce9eaf9b56dc2e1d6c44"
+    },
+    {
+      "name": "relay_events.bc",
+      "sha256": "836abfbced6d6b597767df3913241cc04d4e08e61d2fda17c6e6a45e9cdab8ce"
+    },
+    {
+      "name": "slave_a6.bc",
+      "sha256": "83770f5a1c252278c53f2658c2e3ee264741b8df54b1253e2dce4bf1f0e561ad"
+    },
+    {
+      "name": "modbus_bank.bc",
+      "sha256": "edc120e258c1dfdd4aa6c3524d833d31b77735937e46a88bc3f2bd4bc06ceb48"
+    }
+  ]
+}

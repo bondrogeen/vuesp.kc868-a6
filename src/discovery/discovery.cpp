@@ -30,13 +30,17 @@ WiFiUDP udp;
 #if VUESP_SCRIPT
 static constexpr uint8_t kUdpRateLimit = 10;
 static uint8_t udpEventId = 0;
-static const uint8_t* udpUserData = nullptr;
-static uint16_t udpUserLen = 0;
-static uint8_t udpUserType = 0;
-static uint32_t udpUserPeer = 0;
 static uint32_t udpRateWindow = 0;
 static uint8_t udpRateCount = 0;
-static bool udpEventActive = false;
+
+// Shared typed payload of the active UDP packet or remote EVENT value.
+static const uint8_t* typedData = nullptr;
+static uint16_t typedDataLen = 0;
+static uint8_t typedDataType = REMOTE_VALUE_TEXT;
+static uint32_t typedDataPeer = 0;
+static bool typedDataFromUdp = false;
+static char typedDataName[REMOTE_EVENT_NAME_MAX + 1] = {0};
+static bool typedDataActive = false;
 #endif
 
 // Shared receive buffer instead of a 1500-byte local in udpReceive(): the
@@ -68,8 +72,8 @@ void udpReceive() {
 
     if (len > 0) protocol.handleIncomingData((uint32_t)senderIp, rxBuffer, (size_t)len);
 #if VUESP_SCRIPT
-    // Keep rxBuffer intact while a UDP event handler is still running.
-    if (udpEventActive) return;
+    // Keep rxBuffer intact while an event handler using its payload is active.
+    if (typedDataActive) return;
 #endif
   }
 }
@@ -83,62 +87,187 @@ void sendPeer(const PeerInfo& peer) {
 }
 
 #if VUESP_SCRIPT
-static uint8_t udpTypeCode(PacketType type) {
+static uint8_t packetTypeToValueType(PacketType type) {
   switch (type) {
     case PacketType::USER_TEXT:
-      return 0;
+      return REMOTE_VALUE_TEXT;
     case PacketType::USER_INT:
-      return 1;
+      return REMOTE_VALUE_INT;
     case PacketType::USER_UINT:
-      return 2;
+      return REMOTE_VALUE_UINT;
     case PacketType::USER_FLOAT:
-      return 3;
+      return REMOTE_VALUE_FLOAT;
     case PacketType::USER_BYTES:
-      return 4;
+      return REMOTE_VALUE_BYTES;
     default:
-      return 0;
+      return REMOTE_VALUE_TEXT;
+  }
+}
+
+static uint32_t readLe32(const uint8_t* data) {
+  return (uint32_t)data[0] | ((uint32_t)data[1] << 8) |
+         ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+}
+
+static void writeLe32(uint8_t* data, uint32_t value) {
+  data[0] = (uint8_t)(value & 0xff);
+  data[1] = (uint8_t)((value >> 8) & 0xff);
+  data[2] = (uint8_t)((value >> 16) & 0xff);
+  data[3] = (uint8_t)((value >> 24) & 0xff);
+}
+
+struct TypedValueBuffer {
+  uint8_t valueType;
+  const uint8_t* payload;
+  uint16_t payloadLen;
+  uint8_t storage[4];
+};
+
+static bool encodeTypedValue(const Value& value, TypedValueBuffer& out) {
+  out.valueType = REMOTE_VALUE_TEXT;
+  out.payload = nullptr;
+  out.payloadLen = 0;
+  switch (value.type) {
+    case VAL_STRING:
+      if (!value.stringVal.data) return false;
+      if (value.stringVal.len > MAX_STRING_LEN - 1) return false;
+      out.valueType = REMOTE_VALUE_TEXT;
+      out.payload = (const uint8_t*)value.stringVal.data;
+      out.payloadLen = value.stringVal.len;
+      break;
+    case VAL_INT:
+      out.valueType = REMOTE_VALUE_INT;
+      writeLe32(out.storage, (uint32_t)value.intVal);
+      out.payload = out.storage;
+      out.payloadLen = 4;
+      break;
+    case VAL_UINT:
+      out.valueType = REMOTE_VALUE_UINT;
+      writeLe32(out.storage, value.uintVal);
+      out.payload = out.storage;
+      out.payloadLen = 4;
+      break;
+    case VAL_FLOAT: {
+      uint32_t raw = 0;
+      memcpy(&raw, &value.floatVal, sizeof(raw));
+      out.valueType = REMOTE_VALUE_FLOAT;
+      writeLe32(out.storage, raw);
+      out.payload = out.storage;
+      out.payloadLen = 4;
+      break;
+    }
+    case VAL_ARRAY:
+      if (!value.arrayVal.data) return false;
+      if (value.arrayVal.len > MAX_ARRAY_SIZE) return false;
+      out.valueType = REMOTE_VALUE_BYTES;
+      out.payload = value.arrayVal.data;
+      out.payloadLen = value.arrayVal.len;
+      break;
+    default:
+      return false;
+  }
+  return remoteEventValueValid(out.valueType, out.payload, out.payloadLen);
+}
+
+static PacketType valueTypeToPacketType(uint8_t valueType) {
+  switch (valueType) {
+    case REMOTE_VALUE_TEXT:
+      return PacketType::USER_TEXT;
+    case REMOTE_VALUE_INT:
+      return PacketType::USER_INT;
+    case REMOTE_VALUE_UINT:
+      return PacketType::USER_UINT;
+    case REMOTE_VALUE_FLOAT:
+      return PacketType::USER_FLOAT;
+    case REMOTE_VALUE_BYTES:
+      return PacketType::USER_BYTES;
+    default:
+      return PacketType::TEXT;
+  }
+}
+
+static void readTypedValue(uint32_t type, Value& result) {
+  switch (type) {
+    case REMOTE_VALUE_TEXT: {
+      const uint16_t max = MAX_STRING_LEN - 1;
+      uint8_t len = 0;
+      if (typedDataType == REMOTE_VALUE_TEXT && typedData) {
+        len = (uint8_t)(typedDataLen > max ? max : typedDataLen);
+      }
+      result.type = VAL_STRING;
+      result.stringVal.data =
+          (typedDataType == REMOTE_VALUE_TEXT && typedData)
+              ? (const char*)typedData
+              : "";
+      result.stringVal.len = len;
+      return;
+    }
+    case REMOTE_VALUE_INT: {
+      int32_t value = 0;
+      if (typedDataType == REMOTE_VALUE_INT && typedData &&
+          typedDataLen >= sizeof(value)) {
+        const uint32_t raw = readLe32(typedData);
+        memcpy(&value, &raw, sizeof(value));
+      }
+      result.type = VAL_INT;
+      result.intVal = value;
+      return;
+    }
+    case REMOTE_VALUE_UINT: {
+      uint32_t value = 0;
+      if (typedDataType == REMOTE_VALUE_UINT && typedData &&
+          typedDataLen >= sizeof(value)) {
+        value = readLe32(typedData);
+      }
+      result.type = VAL_UINT;
+      result.uintVal = value;
+      return;
+    }
+    case REMOTE_VALUE_FLOAT: {
+      float value = 0;
+      if (typedDataType == REMOTE_VALUE_FLOAT && typedData &&
+          typedDataLen >= sizeof(value)) {
+        const uint32_t raw = readLe32(typedData);
+        memcpy(&value, &raw, sizeof(value));
+      }
+      result.type = VAL_FLOAT;
+      result.floatVal = value;
+      return;
+    }
+    case REMOTE_VALUE_BYTES: {
+      const uint16_t max = MAX_ARRAY_SIZE;
+      uint8_t len = 0;
+      if (typedDataType == REMOTE_VALUE_BYTES && typedData) {
+        len = (uint8_t)(typedDataLen > max ? max : typedDataLen);
+      }
+      result.type = VAL_ARRAY;
+      result.arrayVal.data =
+          (typedDataType == REMOTE_VALUE_BYTES && typedData) ? typedData
+                                                             : nullptr;
+      result.arrayVal.len = len;
+      return;
+    }
+    default:
+      result.type = VAL_UINT;
+      result.uintVal = 0;
+      return;
   }
 }
 
 bool udpHandler(uint8_t paramCount, const Value* params, Value& result, void* userData) {
   if (paramCount < 2) return false;
 
-  PacketType type = PacketType::USER_TEXT;
-  const uint8_t* data = nullptr;
-  size_t length = 0;
-
-  switch (params[1].type) {
-    case VAL_STRING:
-      type = PacketType::USER_TEXT;
-      data = (const uint8_t*)params[1].stringVal.data;
-      length = params[1].stringVal.len;
-      break;
-    case VAL_INT:
-      type = PacketType::USER_INT;
-      data = (const uint8_t*)&params[1].intVal;
-      length = sizeof(params[1].intVal);
-      break;
-    case VAL_UINT:
-      type = PacketType::USER_UINT;
-      data = (const uint8_t*)&params[1].uintVal;
-      length = sizeof(params[1].uintVal);
-      break;
-    case VAL_FLOAT:
-      type = PacketType::USER_FLOAT;
-      data = (const uint8_t*)&params[1].floatVal;
-      length = sizeof(params[1].floatVal);
-      break;
-    case VAL_ARRAY:
-      type = PacketType::USER_BYTES;
-      data = params[1].arrayVal.data;
-      length = params[1].arrayVal.len;
-      break;
-    default:
-      return false;
-  }
+  TypedValueBuffer encoded;
+  if (!encodeTypedValue(params[1], encoded)) return false;
+  const PacketType type = valueTypeToPacketType(encoded.valueType);
+  if (!isUserPacket(type)) return false;
 
   result.type = VAL_INT;
-  result.intVal = protocol.sendUser(params[0].uintVal, type, data, length) ? 1 : 0;
+  result.intVal =
+      protocol.sendUser(params[0].uintVal, type, encoded.payload,
+                        encoded.payloadLen)
+          ? 1
+          : 0;
   return true;
 }
 
@@ -164,7 +293,8 @@ static uint8_t scriptFunctionId(const char* name) {
   return 0;
 }
 
-static bool udpDataHandler(uint8_t paramCount, const Value* params, Value& result, void*) {
+static bool getDataHandler(uint8_t paramCount, const Value* params,
+                           Value& result, void*) {
   if (paramCount < 1) return false;
 
   uint32_t type = 0;
@@ -176,59 +306,32 @@ static bool udpDataHandler(uint8_t paramCount, const Value* params, Value& resul
     return false;
   }
 
-  switch (type) {
-    case 0: {
-      const uint16_t max = MAX_STRING_LEN - 1;
-      uint8_t len = 0;
-      if (udpUserType == 0 && udpUserData) {
-        len = (uint8_t)(udpUserLen > max ? max : udpUserLen);
-      }
-      result.type = VAL_STRING;
-      result.stringVal.data = udpUserData ? (const char*)udpUserData : "";
-      result.stringVal.len = len;
-      return true;
-    }
-    case 1: {
-      int32_t value = 0;
-      if (udpUserType == 1 && udpUserData && udpUserLen >= sizeof(value)) {
-        memcpy(&value, udpUserData, sizeof(value));
-      }
-      result.type = VAL_INT;
-      result.intVal = value;
-      return true;
-    }
-    case 2: {
-      uint32_t value = 0;
-      if (udpUserType == 2 && udpUserData && udpUserLen >= sizeof(value)) {
-        memcpy(&value, udpUserData, sizeof(value));
-      }
-      result.type = VAL_UINT;
-      result.uintVal = value;
-      return true;
-    }
-    case 3: {
-      float value = 0;
-      if (udpUserType == 3 && udpUserData && udpUserLen >= sizeof(value)) {
-        memcpy(&value, udpUserData, sizeof(value));
-      }
-      result.type = VAL_FLOAT;
-      result.floatVal = value;
-      return true;
-    }
-    case 4: {
-      const uint16_t max = MAX_ARRAY_SIZE;
-      uint8_t len = 0;
-      if (udpUserData) len = (uint8_t)(udpUserLen > max ? max : udpUserLen);
-      result.type = VAL_ARRAY;
-      result.arrayVal.data = udpUserData;
-      result.arrayVal.len = len;
-      return true;
-    }
-    default:
-      result.type = VAL_UINT;
-      result.uintVal = 0;
-      return true;
-  }
+  readTypedValue(type, result);
+  return true;
+}
+
+static bool emitHandler(uint8_t paramCount, const Value* params, Value& result,
+                        void*) {
+  result.type = VAL_INT;
+  result.intVal = 0;
+  if (!params || paramCount != 2) return true;
+  if (params[0].type != VAL_STRING || !params[0].stringVal.data) return true;
+  const char* name = params[0].stringVal.data;
+  const uint8_t nameLen = params[0].stringVal.len;
+  if (!remoteEventNameValid(name, nameLen)) return true;
+
+  TypedValueBuffer encoded;
+  if (!encodeTypedValue(params[1], encoded)) return true;
+  const size_t delivered = eventPublisher.publishTyped(
+      name, nameLen, encoded.valueType, encoded.payload, encoded.payloadLen,
+      millis(),
+      [](uint32_t peerId, const char* eventName, uint8_t eventNameLen,
+         uint8_t valueType, const uint8_t* payload, uint16_t payloadLen) {
+        protocol.sendEventValue(peerId, eventName, eventNameLen, valueType,
+                                payload, payloadLen);
+      });
+  result.intVal = (int32_t)delivered;
+  return true;
 }
 #endif
 
@@ -282,15 +385,30 @@ void setupDiscovery() {
         char name[REMOTE_EVENT_NAME_MAX + 1];
         memcpy(name, packet.name, packet.nameLen);
         name[packet.nameLen] = '\0';
-        int32_t params[MAX_EVENT_PARAMS] = {0};
-        uint8_t count = 0;
-        for (uint8_t i = 0;
-             i < packet.count && i < REMOTE_EVENT_MAX_ARGS &&
-             count < MAX_EVENT_PARAMS;
-             i++) {
-          params[count++] = packet.args[i];
+        if (packet.kind == REMOTE_EVENT_KIND_VALUE) {
+          typedData = packet.payload;
+          typedDataLen = packet.payloadLen;
+          typedDataType = packet.valueType;
+          typedDataPeer = senderId;
+          typedDataFromUdp = false;
+          memset(typedDataName, 0, sizeof(typedDataName));
+          memcpy(typedDataName, packet.name, packet.nameLen);
+          typedDataName[packet.nameLen] = '\0';
+          const int32_t params[2] = {(int32_t)packet.valueType,
+                                     (int32_t)packet.payloadLen};
+          typedDataActive =
+              bytecodeService.vm().emitRemoteEvent(senderId, name, 2, params);
+        } else {
+          int32_t params[MAX_EVENT_PARAMS] = {0};
+          uint8_t count = 0;
+          for (uint8_t i = 0;
+               i < packet.count && i < REMOTE_EVENT_MAX_ARGS &&
+               count < MAX_EVENT_PARAMS;
+               i++) {
+            params[count++] = packet.args[i];
+          }
+          bytecodeService.vm().emitRemoteEvent(senderId, name, count, params);
         }
-        bytecodeService.vm().emitRemoteEvent(senderId, name, count, params);
 #else
         (void)senderId;
         (void)packet;
@@ -331,14 +449,16 @@ void setupDiscovery() {
 
     if (!udpEventId || !bytecodeService.vm().hasEventHandler(udpEventId)) return;
 
-    udpUserPeer = senderId;
-    udpUserData = data;
-    udpUserLen = (uint16_t)(len > 0xffff ? 0xffff : len);
-    udpUserType = udpTypeCode(type);
+    typedData = data;
+    typedDataLen = (uint16_t)(len > 0xffff ? 0xffff : len);
+    typedDataType = packetTypeToValueType(type);
+    typedDataPeer = senderId;
+    typedDataFromUdp = true;
+    typedDataName[0] = '\0';
 
-    const int32_t params[3] = {(int32_t)senderId, (int32_t)udpUserType,
-                               (int32_t)udpUserLen};
-    udpEventActive = bytecodeService.vm().emitEvent(udpEventId, 3, params);
+    const int32_t params[3] = {(int32_t)senderId, (int32_t)typedDataType,
+                               (int32_t)typedDataLen};
+    typedDataActive = bytecodeService.vm().emitEvent(udpEventId, 3, params);
 #else
     (void)senderId;
     (void)type;
@@ -347,8 +467,18 @@ void setupDiscovery() {
 #endif
   });
 #if VUESP_SCRIPT
-  bytecodeService.vm().registerFunction(2, udpHandler);
-  bytecodeService.vm().registerFunction(8, udpDataHandler);
+  const uint8_t udpFunctionId = scriptFunctionId("udp");
+  if (udpFunctionId) {
+    bytecodeService.vm().registerFunction(udpFunctionId, udpHandler);
+  }
+  const uint8_t getDataId = scriptFunctionId("getData");
+  if (getDataId) {
+    bytecodeService.vm().registerFunction(getDataId, getDataHandler);
+  }
+  const uint8_t emitId = scriptFunctionId("emit");
+  if (emitId) {
+    bytecodeService.vm().registerFunction(emitId, emitHandler);
+  }
   const uint8_t subscribeId = scriptFunctionId("subscribe");
   if (subscribeId) {
     bytecodeService.vm().registerFunction(subscribeId, subscribeHandler);
@@ -383,10 +513,16 @@ void loopDiscovery(uint32_t now) {
   if (!settings.discovery) return;
   if (!isConnected) return;
 #if VUESP_SCRIPT
-  if (udpEventActive && !bytecodeService.vm().hasActiveEventHandler(udpEventId)) {
-    udpEventActive = false;
+  if (typedDataActive) {
+    const bool active =
+        typedDataFromUdp
+            ? (udpEventId &&
+               bytecodeService.vm().hasActiveEventHandler(udpEventId))
+            : bytecodeService.vm().hasActiveRemoteEventHandler(typedDataPeer,
+                                                               typedDataName);
+    if (!active) typedDataActive = false;
   }
-  if (!udpEventActive) udpReceive();
+  if (!typedDataActive) udpReceive();
 #else
   udpReceive();
 #endif

@@ -36,32 +36,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Config check
-        run: npm run config:check
-
-      - name: Board pins check
-        run: npm run board-pins:check
-
-      - name: Script manifest check
-        run: npm run manifest:check
-
-      - name: Default scripts check
-        run: npm run default-scripts:check
-
-      - name: Data schema check
-        run: npm run data-schema:check
-
-      - name: Protocol check
-        run: npm run protocol:check
-
-      - name: Bytecode fixtures check
-        run: npm run bytecode:check
-
-      - name: Type check
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint
+      - name: Check
+        run: npm run check
 
       - name: Script compiler tests
         run: npm run test:script
@@ -73,7 +49,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: web-dist
-          path: data/www
+          path: |
+            data/www
+            data/scripts
           retention-days: 1
 
   backend:
@@ -125,7 +103,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: web-dist
-          path: data/www
+          path: data
 
       - name: List data folder
         run: ls -la data/www/
@@ -135,6 +113,10 @@ jobs:
 
       - name: Build filesystem for ${{ matrix.platform }}
         run: pio run -e ${{ matrix.platform }} -t buildfs
+
+      - name: Report resources for ${{ matrix.platform }}
+        run: |
+          node scripts/report-resources.mjs --env ${{ matrix.platform }} | tee resources-${{ matrix.platform }}.md | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Rename firmware files
         run: |
@@ -150,9 +132,9 @@ jobs:
           path: |
             ${{ matrix.platform }}_firmware.bin
             ${{ matrix.platform }}_littlefs.bin
+            resources-${{ matrix.platform }}.md
           if-no-files-found: warn
           retention-days: 30
-
 
   bytecode:
     name: Bytecode ScriptRunner - Unit Tests
@@ -174,39 +156,10 @@ jobs:
       - name: Run tests (${{ matrix.compiler }})
         run: make -C src/tests CXX=${{ matrix.compiler }} run
 
-  script-compiler:
-    name: Script Compiler - TS Tests
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: vue/package-lock.json
-
-      - name: Install dependencies
-        working-directory: vue
-        run: npm ci --no-audit --no-fund
-
-      - name: Run compiler tests
-        working-directory: vue
-        run: npm run test:script
-
-      - name: Check default scripts
-        run: npm --prefix vue run default-scripts:check
-
-      - name: Check bytecode fixtures are up to date
-        run: node scripts/generators/bytecode-vectors.mjs --check
-
   release:
     name: Release firmware
     runs-on: ubuntu-latest
-    needs: [backend, bytecode, script-compiler]
+    needs: [backend, bytecode]
     permissions:
       contents: write
     if: |
@@ -236,12 +189,12 @@ jobs:
           VERSION="${{ steps.vars.outputs.version }}"
           TAG="${{ steps.vars.outputs.tag }}"
           REPO="https://github.com/${GITHUB_REPOSITORY}"
-
+          
           echo "{" > release.json
           echo "  \"version\": \"$VERSION\"," >> release.json
           echo "  \"tag\": \"$TAG\"," >> release.json
           echo "  \"files\": {" >> release.json
-
+          
           first=true
           for f in release/*.bin; do
             name=$(basename "$f" .bin)
@@ -252,11 +205,11 @@ jobs:
             fi
             printf "    \"$name\": \"$REPO/releases/download/$TAG/$(basename $f)\"" >> release.json
           done
-
+          
           echo "" >> release.json
           echo "  }" >> release.json
           echo "}" >> release.json
-
+          
           cat release.json
 
       - name: Upload to Release

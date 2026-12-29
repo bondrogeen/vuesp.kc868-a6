@@ -7,6 +7,7 @@ import type {
   IScriptStudioDetails,
 } from 'vuesp-components/types';
 
+import { useToast } from 'vuesp-components/composables';
 import { configureScriptCore } from 'vuesp-components/script/core';
 import type { IArgumentCompletion, IArgumentValue, TRemoteEvents } from 'vuesp-components/script/core';
 import { EVENT_ARG_NAMES } from '@/scriptProfile';
@@ -22,7 +23,6 @@ import { fetchPeerEventsList } from '@/utils/peerRpc';
 import {
   SCRIPT_STATE,
   getMessageText,
-  getPackErrorName,
   getVmErrorName,
   isScriptError,
 } from '@/utils/scriptStudio';
@@ -32,6 +32,7 @@ const IMPORT_ACCEPT = '.js,.txt,.vjs';
 const SCRIPT_DOCS_URL = 'https://docs.vuesp.ru/vuesp/scripts/';
 
 const { $t } = useLocale();
+const { warning } = useToast();
 const { main, suggestions, constants, message: wsMessage, wsSend, isInit } = useStore();
 const { logs } = useLogs(wsMessage);
 const projectConfig = useProjectConfig();
@@ -172,7 +173,6 @@ const loadedCount = computed(
 
 const metrics = computed<IRuntimeMetric[]>(() => {
   const value = runtime.value;
-  const packName = getPackErrorName(value?.packError ?? 0);
   const errorName = value?.error ? getVmErrorName(value.error) : $t('scriptStudio.noError');
   const errorScript = scripts.value.find((script) => isScriptError(script.state))?.name ?? '';
   const errorText = [errorName, errorScript].filter(Boolean).join(' · ');
@@ -180,7 +180,6 @@ const metrics = computed<IRuntimeMetric[]>(() => {
     { key: 'scripts', label: $t('scriptStudio.savedCount'), value: `${scripts.value.length}/${maxScripts.value}` },
     { key: 'cacheSlots', label: $t('scriptStudio.cacheSlots'), value: String(manifest.value.cacheSlots ?? projectConfig.cacheSlots) },
     { key: 'vm', label: 'VM', value: `v${manifest.value.vm}` },
-    { key: 'pack', label: 'Pack', value: packName, isError: Boolean(value?.packError) },
     {
       key: 'lastError',
       label: $t('scriptStudio.lastError'),
@@ -232,7 +231,15 @@ const adapter: IScriptStudioAdapter = {
   load: async (scriptName) => {
     const payload = await onLoad(scriptName);
     if (!payload) return null;
-    compileSource(payload.source);
+    const compiled = compileSource(payload.source);
+    if (
+      !compiled.ok ||
+      !compiled.bytecode ||
+      compiled.bytecode.length !== payload.bytes.length ||
+      !compiled.bytecode.every((byte, i) => byte === payload.bytes[i])
+    ) {
+      warning($t('scriptStudio.sourceMismatch'));
+    }
     return { name: payload.name, source: payload.source };
   },
   save: async ({ name, source, runAfter }) => {
@@ -241,7 +248,7 @@ const adapter: IScriptStudioAdapter = {
       const detail = compiled.errors.map((error) => error.message).join('\n');
       throw new Error(detail || 'compile failed');
     }
-    ensureResult(await onSave(name, compiled.bytecode, runAfter), 'save');
+    ensureResult(await onSave(name, compiled.bytecode, source, runAfter), 'save');
     return { name };
   },
   remove: async (scriptName) => {

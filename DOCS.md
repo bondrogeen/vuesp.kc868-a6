@@ -2,7 +2,7 @@
 
 ![Плата KC868-A6](github/images/kc868-a6/board.svg)
 
-**Коротко:** `vuesp.kc868-a6` — прошивка Vuesp **7.1.2** (шаблон **7.1.2**) для платы **KinCony KC868-A6** на ESP32. Шесть оптоизолированных входов и шесть реле подключены через PCF8574 по I2C, часы реального времени DS3231 хранят дату и время, плюс 4 ADC и 2 DAC на свободных GPIO. Web UI — **7.1.2** на шаблоне **7.1.2**. RS485 используется для Modbus RTU slave/master.
+**Коротко:** `vuesp.kc868-a6` — прошивка Vuesp **7.2.0** (шаблон **7.2.0**) для платы **KinCony KC868-A6** на ESP32. Шесть оптоизолированных входов и шесть реле подключены через PCF8574 по I2C, часы реального времени DS3231 хранят дату и время, плюс 4 ADC и 2 DAC на свободных GPIO. Web UI — **7.2.0** на шаблоне **7.2.0** (`vuesp-components@7.1.4`). RS485 используется для Modbus RTU slave/master.
 
 ## Что это за устройство
 
@@ -102,17 +102,19 @@ DS2438 (влажность/напряжение), DS2408/DS2413 (PIO), DS2450 (�
 
 ![Структура проекта](github/images/kc868-a6/system.svg)
 
-- `src/config/ConfigStore.*`, `src/config/ConfigFormat.*` — атомарное хранение настроек устройства и портов в `/tmp/config.bin` и чистый формат/CRC для тестов;
+- `src/config/ConfigStore.*`, `src/config/ConfigFormat.*` — атомарное хранение настроек устройства и портов в `/tmp/config.bin`, состояние хранилища и чистый формат/CRC для тестов;
+- `src/system/RestartService.*` — неблокирующая перезагрузка с ожиданием сброса `ConfigStore` и синхронным hook перед `ESP.restart()`;
+- `src/main.cpp`, `src/generated/moduleLifecycle.h` — единый цикл загрузки и вызовы lifecycle включённых модулей (`first`, `setup`, `loop`, `time`), сгенерированные из `vuesp.config.yaml` и `config/modules/*.yaml`;
 - `src/diag/` — лог загрузки и loop-метрики, единый `src/utils/log.h` (`VUESP_LOG*`);
-- `src/device/device.cpp` — PCF8574, DS3231, обработчики ScriptRunner и опрос входов;
+- `src/device/device.cpp`, `src/device/input.h` — PCF8574, DS3231, обработчики ScriptRunner `input`/`output`, опрос входов и жесты кнопок;
 - `src/device/modbusBoard.cpp` — платовые hooks Modbus: PCF8574, реле, DAC;
-- `src/gpio/gpio.cpp` — порты ESP32, OneWire, ADC/DAC;
+- `src/gpio/` — порты ESP32 разбиты по файлам: `gpio.cpp` (lifecycle, Fade, команды), `gpioPorts.cpp` (таблица портов и черновик настроек), `gpioAssign.cpp` (служебные I2C/UART пины), `gpioValues.cpp` (ввод-вывод и ADC), `gpioInterrupt.cpp`, `gpioButton.cpp`, `gpioConfig.cpp`, `gpioDallas.cpp` (OneWire/Dallas);
 - `src/const/protocol.h` — глобальный протокол и `Device` с `input`, `output`, `inputButtons`, `now`; структуры модулей лежат в `src/modbus/protocol.h`, `src/runner/protocol.h`, `src/serial/protocol.h` и `src/discovery/protocol/structs.h`, а `src/generated/protocol.modules.h` подключает только включённые модули;
 - `src/const/protocol.generated.h`, `vue/src/generated/protocol.ts` — генерируются из `protocol.h` и заголовков включённых модулей;
-- `src/modbus/` — Modbus RTU slave/master, профиль устройств, raw-тест, запись в точки и `modbus_script.cpp` для функций `mbRead`/`mbWrite`; платовые особенности подключаются через weak-hooks `src/modbus/board.h`;
+- `src/modbus/` — Modbus RTU slave/master, профиль устройств, raw-тест, запись в точки, события и скриптовые хендлеры (`modbus_script.cpp` для `mbRead`/`mbWrite`); код разбит на `modbus_slave.cpp`, `modbus_map.cpp`, `modbus_transport.cpp`, `modbus_events.cpp`; платовые особенности подключаются через weak-hooks `src/modbus/board.h`;
 - `config/modbus/map.yaml` — карта slave/system, из неё генерируются `modbusMap.h` и `modbusMap.json`;
 - `src/files/`, `src/storage/` — LittleFS, HTTP API `/api/fs` и `/api/copy`, опциональный менеджер SD-карты (`storage.sd`, `/api/sd/*`);
-- `src/webserver/`, `src/runner/bytecode/BytecodeHttp.*` — HTTP/WebSocket API, `/api/vm/*` и OTA `/api/update`;
+- `src/webserver/`, `src/runner/bytecode/BytecodeHttp.*`, `src/runner/bytecode/ScriptFiles.*` — HTTP/WebSocket API, `/api/vm/*`, пофайловое хранение скриптов `/scripts/<name>.bc` (VSF3/VBC3) и OTA `/api/update`;
 - `src/serial/` — UART2 и веб-терминал;
 - `vue/json/dashboard.json` — плитки 6 входов, 6 реле, ADC/DAC, RTC и переменная `vars.relay1`;
 - `vue/src/pages/widgets.vue` — страница `/widgets/` с общими виджетами из `vuesp-components/widgets`.
@@ -127,11 +129,11 @@ DS2438 (влажность/напряжение), DS2408/DS2413 (PIO), DS2450 (�
 | `CMD_INPUTS` | сохранить маску режима «Кнопка» (`inputButtons`) и применить её к входам |
 | другое | перечитать входы, выходы и время |
 
-Настройки портов в разделе **GPIO** (`src/gpio/gpio.cpp`) хранятся в `ConfigStore` (`CONFIG_PORTS_VERSION = 5`): режим, прерывание, кнопка и антидребезг (`debounce`). Изменения порта применяются после сохранения и перезагрузки — устройство перезагружается само после успешной записи настроек. Переключатель «Кнопка» у входов PCF8574 (IN1–IN6) применяется сразу через `CMD.INPUTS` и сохраняется в записи `device` (`CONFIG_DEVICE_VERSION = 2`).
+Настройки портов в разделе **GPIO** (`src/gpio/gpioPorts.cpp`, `src/gpio/gpioConfig.cpp`) хранятся в `ConfigStore` (`CONFIG_PORTS_VERSION = 5`): режим, прерывание, кнопка и антидребезг (`debounce`). Изменения порта применяются после сохранения и перезагрузки — устройство перезагружается само после успешной записи настроек. Переключатель «Кнопка» у входов PCF8574 (IN1–IN6) применяется сразу через `CMD.INPUTS` и сохраняется в записи `device` (`CONFIG_DEVICE_VERSION = 2`).
 
 ## ScriptRunner
 
-Прошивка использует байткод-движок VBC1: скрипты создаются в студии `/script/`, компилируются в браузере и сохраняются в `/www/scripts.bc`. Студия умеет импортировать `.js`, `.txt`, `.vjs` и экспортировать текущий исходник в `.js`.
+Прошивка использует байткод-движок VBC3: скрипты создаются в студии `/script/`, компилируются в браузере и сохраняются на устройстве файлами VSF3 `/scripts/<name>.bc` (байткод + исходник до 2048 байт). Студия умеет импортировать `.js`, `.txt`, `.vjs` и экспортировать текущий исходник в `.js`.
 
 Прошивка регистрирует функции:
 
@@ -146,7 +148,8 @@ DS2438 (влажность/напряжение), DS2408/DS2413 (PIO), DS2450 (�
 | `mbQuality(address)` | адрес точки | качество точки: `0` — OK, иначе ошибка/нет данных |
 | `fade(gpio, value, time)` | gpio, целевое значение, время | плавно изменить выход |
 | `udp(peer, value)` | id получателя и значение | отправить UDP-пакет |
-| `udpData(type)` | `0…4` | данные последнего UDP-пакета: `0` текст, `1` int, `2` uint, `3` float, `4` массив байт |
+| `getData(type)` | `0…4` | типизированные данные текущего события (UDP или remote): `0` текст, `1` int, `2` uint, `3` float, `4` массив байт |
+| `emit(name, value)` | имя события и значение | опубликовать типизированное значение подписчикам `subscribe(...)`; возвращает число доставок |
 | `ds(id)` | 16-hex адрес или глобальный индекс | температура Dallas |
 | `dsCount()` | — | число найденных датчиков Dallas |
 
@@ -163,23 +166,23 @@ if ($u0 == 0) {
 
 Помните про инверсию: активный вход даёт `0`, а для включения реле нужно записать `0` в бит выхода. В dashboard это уже учтено формулами `(v & bit ? 0 : 1)`.
 
-### UDP-данные
+### UDP-данные и getData
 
-`udpData(type)` читает payload последнего пакета. `peer`, `type` и `size`
+`getData(type)` читает типизированный payload текущего события (UDP или remote). `peer`, `type` и `size`
 приходят аргументами события, поэтому дублировать их не нужно:
 
 ```js
 on('udp', (peer, type, size) => {
-  log(peer, type, size, udpData(type));
+  log(peer, type, size, getData(type));
 });
 ```
 
 Для читаемости используйте константы `DEF_UDP_*` из `vue/json/constants.json`:
 
 ```js
-if (type == DEF_UDP_FLOAT) log(udpData(DEF_UDP_FLOAT));
+if (type == DEF_UDP_FLOAT) log(getData(DEF_UDP_FLOAT));
 if (type == DEF_UDP_BYTES) {
-  $a0 = udpData(DEF_UDP_BYTES);
+  $a0 = getData(DEF_UDP_BYTES);
   log(len($a0), $a0[0]);
 }
 ```
@@ -203,7 +206,7 @@ output(-1, 1); // выключить все
 log(output(-1)); // маска 0…63
 ```
 
-Подсказки функций и событий для редактора лежат в `vue/json/suggestions.json`. Константы описаны в `vue/json/constants.json` и автоматически попадают в `default.json`; в редакторе они доступны по префиксу `DEF_`. Общие подсказки `fade`/`btn*` приходят из `vuesp-components`, функции и события Modbus (`mbRead`, `mbWrite`, `modbus_*`) — из `config/modules/modbus/suggestions.json`; в файле проекта остаются `input`, `output`, `udp`/`udpData`, `ds`/`dsCount` и события `port/port_c/port_l/port_r`.
+Подсказки функций и событий для редактора лежат в `vue/json/suggestions.json`. Константы описаны в `vue/json/constants.json` и автоматически попадают в `default.json`; в редакторе они доступны по префиксу `DEF_`. Общие подсказки `fade`/`btn*` приходят из `vuesp-components`, функции и события Modbus (`mbRead`, `mbWrite`, `modbus_*`) — из `config/modules/modbus/suggestions.json`; в файле проекта остаются `input`, `output`, `udp`/`getData`/`emit`, `ds`/`dsCount` и события `port/port_c/port_l/port_r`.
 
 ### События
 
@@ -240,7 +243,7 @@ on('port_c', (pin, value, count) => {
 
 ### Примеры
 
-Скрипты хранятся на устройстве в `/www/scripts.bc`. Примеры можно создать в студии или импортировать; файл `scripts.txt` не нужен:
+Скрипты хранятся на устройстве пофайлово в `/scripts/<name>.bc`. Примеры можно создать в студии или импортировать:
 
 | Имя | Что делает | Что менять |
 | --- | --- | --- |
@@ -262,7 +265,7 @@ cd vue
 npm run default-scripts
 ```
 
-Генератор компилирует скрипты, собирает `/www/scripts.bc` и пишет `src/generated/defaultScripts.h`. Прошивка записывает этот пак только если на устройстве ещё нет `/www/scripts.bc` и нет резервной копии `.bak`. Поэтому обновление прошивки не затирает пользовательские скрипты, а после форматирования LittleFS дефолты восстанавливаются.
+Генератор компилирует исходники в VSF3-файлы `/scripts/<name>.bc` в `data/scripts/` и пишет манифест `scripts/defaults/files.generated.json`; файлы попадают в образ LittleFS (`pio run -t buildfs`). В прошивку дефолтные скрипты больше не встраиваются (старый `defaultScripts.h` удалён), поэтому обновление только прошивки не затирает пользовательские скрипты в LittleFS.
 
 ## Modbus RTU
 
@@ -380,7 +383,7 @@ Master опрашивает внешние RTU-устройства по про�
   - устройство `relayx2`, адрес `1`;
   - точка `relay1`, `FC 01`, адрес `0`, `Bool`, флаг `Writable`, `local = 100`.
 
-Скрипт в `/www/scripts.bc`:
+Скрипт в студии `/script/` (`/scripts/<name>.bc`):
 
 ```js
 on('port_c', (gpio, value, count) => {
@@ -413,7 +416,7 @@ RS232 подключён к UART2:
 
 ## Файловый менеджер, виджеты и HTTP API
 
-В Vuesp 7.1.2 файловый менеджер LittleFS — базовый: страница **`/device/storage/`** показывает LittleFS-карту (`storage.fs: true`) и позволяет загружать, скачивать, переименовывать, удалять файлы и создавать каталоги. Модуль `storage` (`features.storage: true`) теперь отвечает за дополнительную SD-карту; в A6 она отключена (`storage.sd.enabled: false`, `bus: spi`), при включении появляется вторая карточка и операции `/api/sd/*`.
+В Vuesp 7.2.0 файловый менеджер LittleFS — базовый: страница **`/device/storage/`** показывает LittleFS-карту (`storage.fs: true`) и позволяет загружать, скачивать, переименовывать, удалять файлы и создавать каталоги. Модуль `storage` (`features.storage: true`) теперь отвечает за дополнительную SD-карту; в A6 она отключена (`storage.sd.enabled: false`, `bus: spi`), при включении появляется вторая карточка и операции `/api/sd/*`.
 
 Страница **`/widgets/`** демонстрирует общие виджеты `vuesp-components/widgets` (BMS, info, chart, switch, button) с демо-данными; пункт меню при необходимости добавляется в `web.menu.extra` в `vuesp.config.yaml`.
 
@@ -445,7 +448,7 @@ cd ..
 ~/.platformio/penv/bin/pio run -t buildfs
 ```
 
-`npm run config` обновляет `vuesp.config.yaml` → `vuespConfig.h`, `scriptManifest.h`, `modbusMap.*`, меню и web-конфиг; `protocol` генерирует `src/const/protocol.generated.h`, `vue/src/generated/protocol.ts` и `vue/public/default.json` из `src/const/protocol.h`; `manifest`, `data-schema` и `default-scripts` обновляют остальные generated-файлы.
+`npm run config` обновляет `vuesp.config.yaml` → `vuespConfig.h`, `moduleLifecycle.h`, `scriptManifest.h`, `scriptEventsText.h`, `protocol.modules.h`, `gpioConfig.h`, `platformio.generated.ini`, `config/project.resolved.json`, `config/modules.generated.json`, `modbusMap.*`, меню, локали и web-конфиг; `board-pins` — `boardPins.h/.ts` и `github/docs/boards/pins.md`; `protocol` генерирует `src/const/protocol.generated.h`, `vue/src/generated/protocol.ts` и `vue/public/default.json` из `src/const/protocol.h`; `manifest`, `data-schema` и `default-scripts` обновляют остальные generated-файлы (`default-scripts` — `data/scripts/*.bc` и `scripts/defaults/files.generated.json`).
 
 Прошивка: `build/esp32/firmware.bin`, FS: `build/esp32/littlefs.bin`.
 

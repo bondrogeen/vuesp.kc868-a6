@@ -274,6 +274,27 @@ bool DeviceProtocol::sendEvent(uint32_t peerId, const char* name,
   return _sendCallback(packet);
 }
 
+bool DeviceProtocol::sendEventValue(uint32_t peerId, const char* name,
+                                    uint8_t nameLen, uint8_t valueType,
+                                    const uint8_t* payload,
+                                    uint16_t payloadLen) {
+  if (!_initialized || !_sendCallback || peerId == 0) return false;
+  const PeerInfo* peer = getPeer(peerId);
+  if (!peer) return false;
+
+  const size_t length = encodeRemoteEventValueFrame(
+      _txBuffer, PACKET_BUFFER_SIZE, _myId, peerId, name, nameLen, valueType,
+      payload, payloadLen);
+  if (length == 0) return false;
+
+  OutgoingPacket packet;
+  packet.type = PacketType::EVENT;
+  packet.data = _txBuffer;
+  packet.length = length;
+  packet.targetAddress = peer->address;
+  return _sendCallback(packet);
+}
+
 PeerInfo* DeviceProtocol::touchPeer(uint32_t senderId, uint32_t senderAddress) {
   PeerInfo* peer = findPeer(senderId);
   if (!peer) {

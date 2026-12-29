@@ -62,10 +62,10 @@ export const useScriptSocket = () => {
       pending.set(requestId, { resolve, reject, timer });
     });
 
-  const send = (action: number, name = '', flags = 0): Promise<IScriptStatus> => {
+  const send = (action: number, name = ''): Promise<IScriptStatus> => {
     const requestId = nextRequestId();
     const result = waitFor(requestId);
-    wsSend(KEY.SCRIPTCMD, { action, flags, requestId, name });
+    wsSend(KEY.SCRIPTCMD, { action, requestId, name });
     return result;
   };
 

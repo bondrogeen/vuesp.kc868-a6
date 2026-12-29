@@ -11,5 +11,4 @@ export interface IScriptPayload {
   name: string;
   bytes: Uint8Array;
   source: string;
-  disassembly: string;
 }

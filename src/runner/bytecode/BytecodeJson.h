@@ -6,7 +6,7 @@
 
 #include "../../generated/scriptManifest.h"
 #include "./BytecodeCapabilities.h"
-#include "./BytecodePack.h"
+#include "./ScriptFiles.h"
 
 namespace vuesp {
 namespace bytecode {
@@ -19,19 +19,20 @@ namespace bytecode {
 // limits), a function entry takes 55 bytes plus its name, an event entry 33
 // bytes plus its name. The generated manifest keeps names short; the 73/49
 // bytes per entry include a separator and leave room for names up to 17/15
-// chars. Current device manifest: 1649 of 2146 bytes.
+// chars. Current manifest: 1049 of 1365 bytes (1279 with USB), 1348 bytes if
+// every number and name hits that bound.
 static constexpr size_t kCapabilitiesJsonBytes =
     292 + (size_t)kScriptFunctionCount * 73 + (size_t)kScriptEventCount * 49;
 
-// [{"name":"<16>","state":<3>},...]: the longest entry with its separator is
-// 40 bytes, so the 16-entry limit would produce 601 bytes. Current device with
-// the three factory scripts: 92 of 608 bytes.
+// [{"name":"<15>","state":<3>},...]: the longest entry with its separator is
+// 39 bytes, so the 15-entry limit would produce 586 bytes. Current device with
+// the three factory scripts: 92 of 592 bytes.
 static constexpr size_t kListJsonBytes =
-    8 + (size_t)kPackMaxEntries * (kPackNameLen + 24);
+    8 + (size_t)kMaxSavedScripts * (kMaxScriptNameLen + 24);
 
-// One script as listed by /api/vm/list; the name is already decoded to text.
+// One script as listed by /api/vm/list; the name is already normalized.
 struct ScriptListEntry {
-  char name[kPackNameLen + 1];
+  char name[kMaxScriptNameLen];
   uint8_t state;
 };
 

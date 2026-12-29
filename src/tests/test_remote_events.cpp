@@ -89,17 +89,67 @@ static void testCodecRoundTripAndFrames() {
   const int32_t args[4] = {5, -7, 123456789, -2147483647 - 1};
   const size_t evLen = encodeRemoteEventFrame(
       buffer, sizeof(buffer), source, target, "btn", 3, args, 4);
-  expect(evLen == 30, "event frame length with 4 args");
+  expect(evLen == 31, "event frame length with kind and 4 args");
   expect(buffer[0] == 0x0A, "event packet type");
+  expect(buffer[13] == REMOTE_EVENT_KIND_ARGS, "event kind zero byte");
   RemoteEventPacket event;
   expect(decodeRemoteEventFrame(buffer, evLen, event), "event decodes");
   expect(event.sourceId == source && event.targetId == target &&
-             event.nameLen == 3 && event.count == 4,
+             event.nameLen == 3 && event.kind == REMOTE_EVENT_KIND_ARGS &&
+             event.count == 4,
          "event decoded metadata");
   expect(remoteEventNameEquals(event.name, "btn", 3), "event decoded name");
   expect(event.args[0] == 5 && event.args[1] == -7 &&
              event.args[2] == 123456789 && event.args[3] == (-2147483647 - 1),
          "event args preserved");
+
+  // Kind 1 carries one typed value payload: text, int, uint, float, bytes.
+  const uint8_t text[] = {'h', 'i', '!', '?'};
+  const uint8_t numeric[] = {0x2A, 0x00, 0x00, 0x00};
+  const uint8_t bytes[] = {0xDE, 0xAD, 0xBE, 0xEF};
+  struct ValueCase {
+    uint8_t valueType;
+    const uint8_t* payload;
+    uint16_t payloadLen;
+    const char* label;
+    size_t expectedLen;
+  };
+  const ValueCase cases[] = {
+      {REMOTE_VALUE_TEXT, text, sizeof(text), "text 4-byte event frame",
+       5 + 4 + 1 + 3 + 1 + 1 + 4},
+      {REMOTE_VALUE_INT, numeric, sizeof(numeric), "int event frame",
+       5 + 4 + 1 + 3 + 1 + 1 + 4},
+      {REMOTE_VALUE_UINT, numeric, sizeof(numeric), "uint event frame",
+       5 + 4 + 1 + 3 + 1 + 1 + 4},
+      {REMOTE_VALUE_FLOAT, numeric, sizeof(numeric), "float event frame",
+       5 + 4 + 1 + 3 + 1 + 1 + 4},
+      {REMOTE_VALUE_BYTES, bytes, sizeof(bytes), "bytes event frame",
+       5 + 4 + 1 + 3 + 1 + 1 + 4},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    const ValueCase& c = cases[i];
+    const size_t valueLen = encodeRemoteEventValueFrame(
+        buffer, sizeof(buffer), source, target, "btn", 3, c.valueType,
+        c.payload, c.payloadLen);
+    expect(valueLen == c.expectedLen, c.label);
+    expect(buffer[0] == 0x0A &&
+               buffer[13] == REMOTE_EVENT_KIND_VALUE &&
+               buffer[14] == c.valueType,
+           "typed event header bytes");
+    RemoteEventPacket typed;
+    expect(decodeRemoteEventFrame(buffer, valueLen, typed),
+           "typed event decodes");
+    expect(typed.sourceId == source && typed.targetId == target &&
+               typed.nameLen == 3 && typed.kind == REMOTE_EVENT_KIND_VALUE &&
+               typed.valueType == c.valueType &&
+               typed.payloadLen == c.payloadLen && typed.count == 0,
+           "typed event decoded metadata");
+    expect(remoteEventNameEquals(typed.name, "btn", 3),
+           "typed event decoded name");
+    expect(typed.payload != nullptr &&
+               memcmp(typed.payload, c.payload, c.payloadLen) == 0,
+           "typed event payload preserved");
+  }
 }
 
 static void testCodecRejectsInvalid() {
@@ -122,6 +172,69 @@ static void testCodecRejectsInvalid() {
   expect(encodeRemoteEventFrame(buffer, sizeof(buffer), source, target, "btn", 3,
                                 nullptr, 1) == 0,
          "encode rejects missing args");
+  expect(encodeRemoteEventFrame(buffer, sizeof(buffer), source, target, "Btn", 3,
+                                nullptr, 0) == 0,
+         "encode rejects invalid event name");
+  expect(encodeRemoteEventValueFrame(buffer, sizeof(buffer), source, target,
+                                     "btn", 3, 5, nullptr, 0) == 0,
+         "encode typed rejects bad value type");
+  expect(encodeRemoteEventValueFrame(buffer, sizeof(buffer), source, target,
+                                     "btn", 3, REMOTE_VALUE_INT,
+                                     (const uint8_t*)"abc", 3) == 0,
+         "encode typed rejects short numeric payload");
+  expect(encodeRemoteEventValueFrame(buffer, sizeof(buffer), source, target,
+                                     "btn", 3, REMOTE_VALUE_UINT,
+                                     (const uint8_t*)"abc", 5) == 0,
+         "encode typed rejects long numeric payload");
+  expect(encodeRemoteEventValueFrame(buffer, sizeof(buffer), source, target,
+                                     "btn", 3, REMOTE_VALUE_INT, nullptr,
+                                     4) == 0,
+         "encode typed rejects missing numeric payload");
+  const uint8_t text32[32] = {0};
+  expect(encodeRemoteEventValueFrame(buffer, sizeof(buffer), source, target,
+                                     "btn", 3, REMOTE_VALUE_TEXT, text32, 32) == 0,
+         "encode typed rejects text above limit");
+  uint8_t bytes65[65] = {0};
+  expect(encodeRemoteEventValueFrame(buffer, sizeof(buffer), source, target,
+                                     "btn", 3, REMOTE_VALUE_BYTES, bytes65, 65) == 0,
+         "encode typed rejects bytes above limit");
+  expect(encodeRemoteEventValueFrame(buffer, sizeof(buffer), source, target,
+                                     "Btn", 3, REMOTE_VALUE_TEXT, nullptr,
+                                     0) == 0,
+         "encode typed rejects invalid name");
+  expect(encodeRemoteEventValueFrame(buffer, 10, source, target, "btn", 3,
+                                     REMOTE_VALUE_TEXT, nullptr, 0) == 0,
+         "encode typed rejects short buffer");
+  expect(encodeRemoteEventValueFrame(buffer, sizeof(buffer), 0, target, "btn", 3,
+                                     REMOTE_VALUE_TEXT, nullptr, 0) == 0,
+         "encode typed rejects zero source");
+
+  // remoteEventValueValid is shared by emit() and UDP payloads.
+  expect(remoteEventValueValid(REMOTE_VALUE_TEXT, nullptr, 0),
+         "value valid empty text");
+  expect(remoteEventValueValid(REMOTE_VALUE_TEXT, text32, 31),
+         "value valid max text");
+  expect(!remoteEventValueValid(REMOTE_VALUE_TEXT, text32, 32),
+         "value invalid oversized text");
+  expect(!remoteEventValueValid(REMOTE_VALUE_INT, text32, 3),
+         "value invalid short int");
+  expect(!remoteEventValueValid(REMOTE_VALUE_INT, text32, 5),
+         "value invalid long int");
+  expect(remoteEventValueValid(REMOTE_VALUE_INT, text32, 4),
+         "value valid int");
+  expect(remoteEventValueValid(REMOTE_VALUE_UINT, text32, 4),
+         "value valid uint");
+  expect(remoteEventValueValid(REMOTE_VALUE_FLOAT, text32, 4),
+         "value valid float");
+  expect(remoteEventValueValid(REMOTE_VALUE_BYTES, nullptr, 0),
+         "value valid empty bytes");
+  expect(remoteEventValueValid(REMOTE_VALUE_BYTES, bytes65, 64),
+         "value valid max bytes");
+  expect(!remoteEventValueValid(REMOTE_VALUE_BYTES, bytes65, 65),
+         "value invalid oversized bytes");
+  expect(!remoteEventValueValid(5, text32, 0), "value invalid unknown type");
+  expect(!remoteEventValueValid(REMOTE_VALUE_INT, nullptr, 4),
+         "value invalid null numeric payload");
 
   const size_t len = encodeRemoteSubscribeFrame(
       buffer, sizeof(buffer), source, target, 30, 0xFFFF, "btn", 3);
@@ -148,7 +261,7 @@ static void testCodecRejectsInvalid() {
   expect(!decodeRemoteSubscribeFrame(longSub, len, sub),
          "decode rejects oversized name length");
 
-  uint8_t eventFrame[64];
+  uint8_t eventFrame[128];
   const int32_t args[1] = {1};
   const size_t evLen = encodeRemoteEventFrame(
       eventFrame, sizeof(eventFrame), source, target, "btn", 3, args, 1);
@@ -158,9 +271,71 @@ static void testCodecRejectsInvalid() {
   eventFrame[evLen] = 0;
   expect(!decodeRemoteEventFrame(eventFrame, evLen + 1, event),
          "decode rejects trailing event bytes");
-  eventFrame[9 + 1 + 3] = 5;
+
+  // Kind byte at 9 + 1 + nameLen: reject unknown kinds.
+  eventFrame[9 + 1 + 3] = 2;
+  expect(!decodeRemoteEventFrame(eventFrame, evLen, event),
+         "decode rejects bad event kind");
+  eventFrame[9 + 1 + 3] = REMOTE_EVENT_KIND_ARGS;
+
+  // Count byte follows the kind byte.
+  eventFrame[9 + 1 + 3 + 1] = 5;
   expect(!decodeRemoteEventFrame(eventFrame, evLen, event),
          "decode rejects too many args");
+  eventFrame[9 + 1 + 3 + 1] = 1;
+
+  // Invalid name bytes are rejected even when the length is well formed.
+  eventFrame[9 + 1] = 'B';
+  expect(!decodeRemoteEventFrame(eventFrame, evLen, event),
+         "decode rejects invalid event name");
+  eventFrame[9 + 1] = 'b';
+
+  uint8_t typedFrame[128];
+  const uint8_t numeric[4] = {1, 2, 3, 4};
+  const size_t typedLen = encodeRemoteEventValueFrame(
+      typedFrame, sizeof(typedFrame), source, target, "btn", 3,
+      REMOTE_VALUE_INT, numeric, sizeof(numeric));
+  expect(decodeRemoteEventFrame(typedFrame, typedLen, event),
+         "typed frame sanity decodes");
+  expect(!decodeRemoteEventFrame(typedFrame, typedLen - 1, event),
+         "decode rejects short typed numeric payload");
+  typedFrame[typedLen] = 0;
+  expect(!decodeRemoteEventFrame(typedFrame, typedLen + 1, event),
+         "decode rejects trailing typed numeric byte");
+  typedFrame[14] = 5;
+  expect(!decodeRemoteEventFrame(typedFrame, typedLen, event),
+         "decode rejects bad value type");
+  typedFrame[14] = 0xFF;
+  expect(!decodeRemoteEventFrame(typedFrame, typedLen, event),
+         "decode rejects invalid value type");
+  typedFrame[14] = REMOTE_VALUE_INT;
+
+  // Text above MAX_STRING_LEN - 1 and bytes above MAX_ARRAY_SIZE are rejected
+  // during decoding as well as encoding.
+  uint8_t bigText[128];
+  const size_t bigTextLen = encodeRemoteEventValueFrame(
+      bigText, sizeof(bigText), source, target, "btn", 3, REMOTE_VALUE_TEXT,
+      numeric, sizeof(numeric));
+  expect(bigTextLen == typedLen, "typed text frame base length");
+  uint8_t prefix[15];
+  memcpy(prefix, bigText, 15);
+  uint8_t tooMuchText[128];
+  memcpy(tooMuchText, prefix, 15);
+  memset(tooMuchText + 15, 'x', 32);
+  expect(!decodeRemoteEventFrame(tooMuchText, 15 + 32, event),
+         "decode rejects oversized text payload");
+
+  uint8_t tooMuchBytes[128];
+  memcpy(tooMuchBytes, prefix, 15);
+  tooMuchBytes[14] = REMOTE_VALUE_BYTES;
+  memset(tooMuchBytes + 15, 0x5A, 65);
+  expect(!decodeRemoteEventFrame(tooMuchBytes, 15 + 65, event),
+         "decode rejects oversized bytes payload");
+  expect(decodeRemoteEventFrame(tooMuchBytes, 15 + 64, event),
+         "decode accepts max bytes payload");
+  expect(event.valueType == REMOTE_VALUE_BYTES && event.payloadLen == 64 &&
+             event.payload != nullptr && event.payload[63] == 0x5A,
+         "max bytes payload fields");
 
   uint8_t unsub[16];
   const size_t unsubLen = encodeRemoteUnsubscribeFrame(unsub, sizeof(unsub),
@@ -174,27 +349,51 @@ static void testCodecRejectsInvalid() {
 static void testPacketMaxSizes() {
   expect(REMOTE_EVENT_MAX_FRAME_SIZE <= PACKET_BUFFER_SIZE,
          "max event frame fits packet buffer");
-  const size_t expectedMax = 5 + 4 + 1 + REMOTE_EVENT_NAME_MAX + 1 +
-                             REMOTE_EVENT_MAX_ARGS * sizeof(int32_t);
+  const size_t expectedMax = 5 + 4 + 1 + REMOTE_EVENT_NAME_MAX + 1 + 1 +
+                             MAX_ARRAY_SIZE;
   expect(expectedMax == REMOTE_EVENT_MAX_FRAME_SIZE,
-         "max event frame constant matches wire layout");
+         "max event frame constant matches typed wire layout");
+  expect(REMOTE_EVENT_MAX_FRAME_SIZE == 92,
+         "max event frame is 92 bytes");
 
   uint8_t buffer[REMOTE_EVENT_MAX_FRAME_SIZE];
   const int32_t args[4] = {1, 2, 3, 4};
   const char* name = "abcdefghijklmnop";
-  const size_t len = encodeRemoteEventFrame(buffer, sizeof(buffer), 0x11111111,
-                                            0x22222222, name, 16, args, 4);
-  expect(len == REMOTE_EVENT_MAX_FRAME_SIZE,
-         "max event frame encodes at boundary");
-  expect(encodeRemoteEventFrame(buffer, sizeof(buffer) - 1, 0x11111111,
-                                0x22222222, name, 16, args, 4) == 0,
-         "max event frame rejected by one byte short buffer");
+  const size_t argsLen = encodeRemoteEventFrame(
+      buffer, sizeof(buffer), 0x11111111, 0x22222222, name, 16, args, 4);
+  expect(argsLen == 5 + 4 + 1 + 16 + 1 + 1 + 16,
+         "max args event frame encodes");
+  expect(encodeRemoteEventFrame(buffer, argsLen - 1, 0x11111111, 0x22222222,
+                                name, 16, args, 4) == 0,
+         "max args event frame rejected by one byte short buffer");
   RemoteEventPacket packet;
-  expect(decodeRemoteEventFrame(buffer, len, packet),
-         "max event frame decodes");
+  expect(decodeRemoteEventFrame(buffer, argsLen, packet),
+         "max args event frame decodes");
   expect(packet.nameLen == 16 && packet.count == 4 &&
+             packet.kind == REMOTE_EVENT_KIND_ARGS &&
              remoteEventNameEquals(packet.name, name, 16),
-         "max event frame fields");
+         "max args event frame fields");
+
+  uint8_t payload[MAX_ARRAY_SIZE];
+  memset(payload, 0xA5, sizeof(payload));
+  const size_t len = encodeRemoteEventValueFrame(
+      buffer, sizeof(buffer), 0x11111111, 0x22222222, name, 16,
+      REMOTE_VALUE_BYTES, payload, sizeof(payload));
+  expect(len == REMOTE_EVENT_MAX_FRAME_SIZE,
+         "max typed event frame encodes at boundary");
+  expect(encodeRemoteEventValueFrame(buffer, sizeof(buffer) - 1, 0x11111111,
+                                     0x22222222, name, 16, REMOTE_VALUE_BYTES,
+                                     payload, sizeof(payload)) == 0,
+         "max typed event frame rejected by one byte short buffer");
+  expect(decodeRemoteEventFrame(buffer, len, packet),
+         "max typed event frame decodes");
+  expect(packet.nameLen == 16 && packet.kind == REMOTE_EVENT_KIND_VALUE &&
+             packet.valueType == REMOTE_VALUE_BYTES &&
+             packet.payloadLen == MAX_ARRAY_SIZE && packet.payload != nullptr &&
+             packet.payload[0] == 0xA5 &&
+             packet.payload[MAX_ARRAY_SIZE - 1] == 0xA5 &&
+             remoteEventNameEquals(packet.name, name, 16),
+         "max typed event frame fields");
 
   uint8_t subBuffer[64];
   const size_t subMax = 5 + 4 + 1 + 2 + 1 + REMOTE_EVENT_NAME_MAX;
@@ -325,6 +524,25 @@ static void testProtocolRoutingAndSend() {
   protocol.handleIncomingData(peerAddress, frame, length);
   expect(eventCalls == 1, "wrong target event dropped");
 
+  const uint8_t valueBytes[4] = {0x2A, 0x00, 0x00, 0x00};
+  length = encodeRemoteEventValueFrame(
+      frame, sizeof(frame), peerId, 0x01020304, "sensor", 6,
+      REMOTE_VALUE_UINT, valueBytes, sizeof(valueBytes));
+  protocol.handleIncomingData(peerAddress, frame, length);
+  expect(eventCalls == 2 && lastEvent.kind == REMOTE_EVENT_KIND_VALUE &&
+             lastEvent.valueType == REMOTE_VALUE_UINT &&
+             lastEvent.payloadLen == 4 && lastEvent.payload != nullptr &&
+             memcmp(lastEvent.payload, valueBytes, sizeof(valueBytes)) == 0,
+         "valid typed event routed with kind and payload");
+  expect(remoteEventNameEquals(lastEvent.name, "sensor", 6),
+         "routed typed event name");
+
+  length = encodeRemoteEventValueFrame(
+      frame, sizeof(frame), peerId, 0x01020305, "sensor", 6,
+      REMOTE_VALUE_UINT, valueBytes, sizeof(valueBytes));
+  protocol.handleIncomingData(peerAddress, frame, length);
+  expect(eventCalls == 2, "wrong target typed event dropped");
+
   // Malformed packet and old unknown packet type are ignored.
   length = encodeRemoteSubscribeFrame(frame, sizeof(frame), peerId, 0x01020304,
                                       30, 0xFFFF, "btn", 3);
@@ -333,7 +551,7 @@ static void testProtocolRoutingAndSend() {
 
   const uint8_t unknownType[] = {0x7F, 0x11, 0x22, 0x33, 0x44, 1, 2, 3};
   protocol.handleIncomingData(peerAddress, unknownType, sizeof(unknownType));
-  expect(subCalls == 1 && unsubCalls == 1 && eventCalls == 1 &&
+  expect(subCalls == 1 && unsubCalls == 1 && eventCalls == 2 &&
              userCalls == 0,
          "unknown packet type ignored");
 
@@ -368,15 +586,41 @@ static void testProtocolRoutingAndSend() {
   RemoteEventPacket sentEvent;
   expect(capture.type == PacketType::EVENT && capture.target == peerAddress &&
              decodeRemoteEventFrame(capture.data, capture.length, sentEvent) &&
+             sentEvent.kind == REMOTE_EVENT_KIND_ARGS &&
              sentEvent.count == 2 && sentEvent.args[0] == 7 &&
              sentEvent.args[1] == -1 && sentEvent.targetId == peerId,
          "sendEvent encoded");
+
+  capture.reset();
+  expect(protocol.sendEventValue(peerId, "btn_c", 5, REMOTE_VALUE_UINT,
+                                 valueBytes, sizeof(valueBytes)),
+         "sendEventValue succeeds");
+  expect(capture.sendCount == 1 && capture.type == PacketType::EVENT &&
+             capture.target == peerAddress,
+         "sendEventValue unicast frame");
+  expect(decodeRemoteEventFrame(capture.data, capture.length, sentEvent) &&
+             sentEvent.kind == REMOTE_EVENT_KIND_VALUE &&
+             sentEvent.valueType == REMOTE_VALUE_UINT &&
+             sentEvent.payloadLen == sizeof(valueBytes) &&
+             sentEvent.payload != nullptr &&
+             memcmp(sentEvent.payload, valueBytes, sizeof(valueBytes)) == 0 &&
+             sentEvent.targetId == peerId,
+         "sendEventValue encoded");
+
+  capture.reset();
+  expect(!protocol.sendEventValue(peerId, "btn", 3, 5, valueBytes,
+                                  sizeof(valueBytes)),
+         "sendEventValue rejects invalid value type");
+  expect(capture.sendCount == 0, "invalid sendEventValue sends nothing");
 
   capture.reset();
   expect(!protocol.sendSubscribe(0x77777777, 30, 0xFFFF, "btn", 3),
          "sendSubscribe rejects unknown peer");
   expect(!protocol.sendEvent(0x77777777, "btn", 3, args, 1),
          "sendEvent rejects unknown peer");
+  expect(!protocol.sendEventValue(0x77777777, "btn", 3, REMOTE_VALUE_UINT,
+                                  valueBytes, sizeof(valueBytes)),
+         "sendEventValue rejects unknown peer");
   expect(capture.sendCount == 0, "unknown peer sends nothing");
 }
 
@@ -543,6 +787,137 @@ static void testPublisherRateLimit() {
                            1000 + REMOTE_EVENT_RATE_WINDOW_MS,
                            logDelivery(log)) == 2,
          "rate window resets after 1 s");
+}
+
+struct TypedDeliveryLog {
+  int count;
+  uint32_t lastPeer;
+  char name[REMOTE_EVENT_NAME_MAX + 1];
+  uint8_t nameLen;
+  uint8_t valueType;
+  uint8_t payload[REMOTE_EVENT_MAX_ARGS * sizeof(int32_t)];
+  uint16_t payloadLen;
+};
+
+static void resetTypedLog(TypedDeliveryLog& log) { memset(&log, 0, sizeof(log)); }
+
+static RemoteEventPublisher::TypedDeliveryCallback logTypedDelivery(
+    TypedDeliveryLog& log) {
+  return [&log](uint32_t peerId, const char* name, uint8_t nameLen,
+                uint8_t valueType, const uint8_t* payload,
+                uint16_t payloadLen) {
+    log.count++;
+    log.lastPeer = peerId;
+    log.nameLen = nameLen;
+    memset(log.name, 0, sizeof(log.name));
+    memcpy(log.name, name, nameLen);
+    log.valueType = valueType;
+    log.payloadLen = payloadLen;
+    log.payloadLen = payloadLen <= sizeof(log.payload)
+                         ? payloadLen
+                         : (uint16_t)sizeof(log.payload);
+    if (payload && log.payloadLen > 0) {
+      memcpy(log.payload, payload, log.payloadLen);
+    }
+  };
+}
+
+static void testPublisherTyped() {
+  RemoteEventPublisher publisher;
+  expect(publisher.subscribe(0x11111111, "temp", 4, 5, 30, 1000),
+         "typed subscribe with filter");
+  expect(publisher.subscribe(0x22222222, "temp", 4, REMOTE_EVENT_FILTER_ANY,
+                             30, 1000),
+         "typed second subscriber");
+  expect(publisher.subscribe(0x33333333, "other", 5, REMOTE_EVENT_FILTER_ANY,
+                             30, 1000),
+         "typed unrelated subscriber");
+  expect(publisher.subscribe(0x11111111, "udp", 3, REMOTE_EVENT_FILTER_ANY,
+                             30, 1000),
+         "typed subscribe udp");
+  expect(publisher.subscribe(0x11111111, "remote", 6,
+                             REMOTE_EVENT_FILTER_ANY, 30, 1000),
+         "typed subscribe remote");
+
+  const uint8_t numeric[4] = {7, 0, 0, 0};
+  TypedDeliveryLog log;
+  resetTypedLog(log);
+  expect(publisher.publishTyped("temp", 4, REMOTE_VALUE_UINT, numeric,
+                                sizeof(numeric), 1000,
+                                logTypedDelivery(log)) == 2,
+         "publishTyped matches by name only and ignores filter");
+  expect(log.count == 2 && log.valueType == REMOTE_VALUE_UINT &&
+             log.payloadLen == sizeof(numeric) &&
+             memcmp(log.payload, numeric, sizeof(numeric)) == 0,
+         "publishTyped delivery fields");
+
+  resetTypedLog(log);
+  expect(publisher.publishTyped("temp", 4, REMOTE_VALUE_TEXT, nullptr, 0,
+                                1001, logTypedDelivery(log)) == 2,
+         "publishTyped accepts empty text payload");
+  expect(log.count == 2 && log.valueType == REMOTE_VALUE_TEXT &&
+             log.payloadLen == 0,
+         "publishTyped empty payload fields");
+
+  resetTypedLog(log);
+  expect(publisher.publishTyped("missing", 7, REMOTE_VALUE_UINT, numeric,
+                                sizeof(numeric), 1002,
+                                logTypedDelivery(log)) == 0,
+         "publishTyped unknown name delivers nothing");
+  expect(publisher.publishTyped("Bad", 3, REMOTE_VALUE_UINT, numeric,
+                                sizeof(numeric), 1002,
+                                logTypedDelivery(log)) == 0,
+         "publishTyped invalid name rejected");
+  expect(publisher.publishTyped("temp", 4, REMOTE_VALUE_INT, numeric, 3,
+                                1002, logTypedDelivery(log)) == 0,
+         "publishTyped invalid value rejected");
+  expect(publisher.publishTyped("temp", 4, REMOTE_VALUE_INT, nullptr, 4,
+                                1002, logTypedDelivery(log)) == 0,
+         "publishTyped missing numeric payload rejected");
+  expect(publisher.publishTyped("udp", 3, REMOTE_VALUE_UINT, numeric,
+                                sizeof(numeric), 1002,
+                                logTypedDelivery(log)) == 0,
+         "publishTyped udp is excluded");
+  expect(publisher.publishTyped("remote", 6, REMOTE_VALUE_UINT, numeric,
+                                sizeof(numeric), 1002,
+                                logTypedDelivery(log)) == 0,
+         "publishTyped remote is excluded");
+  expect(log.count == 0, "rejected publishTyped never calls callback");
+}
+
+static void testPublisherTypedSharesRateLimit() {
+  RemoteEventPublisher publisher;
+  expect(publisher.subscribe(0x11111111, "btn", 3, REMOTE_EVENT_FILTER_ANY,
+                             30, 1000),
+         "shared limit subscribe first");
+  expect(publisher.subscribe(0x22222222, "btn", 3, REMOTE_EVENT_FILTER_ANY,
+                             30, 1000),
+         "shared limit subscribe second");
+  DeliveryLog argsLog;
+  resetLog(argsLog);
+  const int32_t args[1] = {1};
+  for (uint8_t i = 0; i < REMOTE_EVENT_RATE_LIMIT; i++) {
+    expect(publisher.publish("btn", 3, 1, args, 1000, logDelivery(argsLog)) == 2,
+           "binary publish within shared rate limit");
+  }
+  TypedDeliveryLog typedLog;
+  resetTypedLog(typedLog);
+  const uint8_t text[] = {'x'};
+  expect(publisher.publishTyped("btn", 3, REMOTE_VALUE_TEXT, text, 1, 1000,
+                                logTypedDelivery(typedLog)) == 0,
+         "publishTyped shares rate limit with publish");
+  expect(typedLog.count == 0, "rate-limited typed publish drops delivery");
+  const uint32_t resetAt = 1000 + REMOTE_EVENT_RATE_WINDOW_MS;
+  for (uint8_t i = 0; i < REMOTE_EVENT_RATE_LIMIT; i++) {
+    expect(publisher.publishTyped("btn", 3, REMOTE_VALUE_TEXT, text, 1, resetAt,
+                                  logTypedDelivery(typedLog)) == 2,
+           "typed publish resumes after rate window");
+  }
+  expect(typedLog.count == REMOTE_EVENT_RATE_LIMIT * 2,
+         "typed publish delivered after window reset");
+  expect(publisher.publishTyped("btn", 3, REMOTE_VALUE_TEXT, text, 1, resetAt,
+                                logTypedDelivery(typedLog)) == 0,
+         "typed publish also consumes rate tokens");
 }
 
 static void testSubscriberLifecycle() {
@@ -813,6 +1188,8 @@ int main() {
   testPublisherTableAndLimits();
   testPublisherFilterAndExclusion();
   testPublisherRateLimit();
+  testPublisherTyped();
+  testPublisherTypedSharesRateLimit();
   testSubscriberLifecycle();
   testSubscriberLimit();
   testScriptSubscribeUnsubscribe();

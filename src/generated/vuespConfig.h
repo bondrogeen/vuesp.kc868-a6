@@ -8,8 +8,8 @@
 #define VUESP_PROJECT_NAME "vuesp.kc868-a6"
 #define VUESP_BOARD 2
 #define VUESP_FIRMWARE_MAJOR 7
-#define VUESP_FIRMWARE_MINOR 1
-#define VUESP_FIRMWARE_PATCH 2
+#define VUESP_FIRMWARE_MINOR 2
+#define VUESP_FIRMWARE_PATCH 0
 
 // Features. Build flags may override these values.
 #ifndef VUESP_DASHBOARD
@@ -157,7 +157,7 @@
 #define DEF_DEVICE_NAME "vuesp.kc868-a6"
 #endif
 #ifndef DEF_DEVICE_FIRMWARE
-#define DEF_DEVICE_FIRMWARE {7, 1, 2}
+#define DEF_DEVICE_FIRMWARE {7, 2, 0}
 #endif
 #ifndef DEF_BOARD
 #define DEF_BOARD 2

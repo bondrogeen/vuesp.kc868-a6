@@ -29,7 +29,7 @@ test('getAssignedUartChannels groups shared owner=0 UART pins by channel', () =>
   ]);
 });
 
-test('getAssignedUartChannels skips incomplete, duplicate, legacy and USB bridge channels', () => {
+test('getAssignedUartChannels skips incomplete, duplicate, invalid owner and USB bridge channels', () => {
   const channels = getAssignedUartChannels([
     { gpio: 16, role: UART_ROLE_RX, channel: 1, owner: UART_OWNER_FREE },
     { gpio: 17, role: UART_ROLE_TX, channel: 2, owner: 1 },

@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import Queue from '../assets/js/queue.ts';
 import type { TMessage } from '../generated/protocol.ts';
+import type { IDeviceTransport } from '../device/transport/types.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const srcRoot = path.resolve(here, '..');
@@ -47,29 +48,70 @@ setActivePinia(createPinia());
 const { struct } = await import('../assets/js/index.ts');
 const { KEY } = await import('../generated/protocol.ts');
 const { useWebSocketStore } = await import('./WebSocketStore.ts');
-const { useWebSocket } = await import('./WebSocket.ts');
+const { useWebSocket, resetDeviceClient } = await import('./WebSocket.ts');
 const { reconnectDelay } = await import('../composables/useSocket.ts');
+const { registerDeviceTransport, resetDeviceTransport } = await import('../device/transport/registry.ts');
 
 const schema = JSON.parse(fs.readFileSync(path.join(projectRoot, 'public/default.json'), 'utf8')) as {
   struct: Parameters<typeof struct.init>[0];
 };
 struct.init(schema.struct);
 
+test.afterEach(() => {
+  resetDeviceClient();
+  resetDeviceTransport();
+});
+
 const message = (key: number, object: object): TMessage => ({ key, object }) as unknown as TMessage;
 
-interface IFakeSocket {
-  readyState: number;
+interface IFakeTransport extends IDeviceTransport {
+  state: 'idle' | 'connecting' | 'open' | 'closed';
+  readonly isOpen: boolean;
   sent: ArrayBuffer[];
-  send(buffer: ArrayBuffer): void;
+  connect(): void;
+  disconnect(): void;
+  send(frame: ArrayBuffer): void;
+  subscribe(): () => void;
+  onOpen(): () => void;
+  onClose(): () => void;
+  onError(): () => void;
+  onStateChange(): () => void;
 }
 
-const fakeSocket = (readyState: number = WebSocket.OPEN): IFakeSocket => ({
-  readyState,
-  sent: [],
-  send(buffer: ArrayBuffer) {
-    this.sent.push(buffer);
-  },
-});
+const fakeTransport = (state: IFakeTransport['state'] = 'open'): IFakeTransport => {
+  const transport: IFakeTransport = {
+    state,
+    get isOpen() {
+      return this.state === 'open';
+    },
+    sent: [],
+    connect() {
+      this.state = 'open';
+    },
+    disconnect() {
+      this.state = 'closed';
+    },
+    send(frame: ArrayBuffer) {
+      this.sent.push(frame);
+    },
+    subscribe() {
+      return () => {};
+    },
+    onOpen() {
+      return () => {};
+    },
+    onClose() {
+      return () => {};
+    },
+    onError() {
+      return () => {};
+    },
+    onStateChange() {
+      return () => {};
+    },
+  };
+  return transport;
+};
 
 test('struct encodes and decodes protocol frames', () => {
   const buffer = struct.set(KEY.INFO, { id: 42 });
@@ -101,7 +143,7 @@ test('struct encodes and decodes shared script variables', () => {
 });
 
 test('struct rejects truncated and unknown frames', () => {
-  // Mirrors the try/catch in WebSocket.onmessage: a web build paired with older
+  // Mirrors the protocol dispatcher: a web build paired with older
   // firmware must ignore frames it cannot decode instead of crashing.
   assert.throws(() => struct.get(new Uint8Array([KEY.INFO]).buffer));
   assert.throws(() => struct.get(new Uint8Array([250]).buffer));
@@ -131,37 +173,83 @@ test('Queue rate-limits outbound frames instead of buffering until OPEN', async 
   assert.ok(Date.now() - started >= 60);
 });
 
-test('WebSocket.onSend writes one encoded frame to an open socket', () => {
+test('WebSocket.onSend writes one encoded frame to an open transport', () => {
+  const transport = fakeTransport('open');
+  resetDeviceClient();
+  registerDeviceTransport(() => transport as IDeviceTransport);
   const store = useWebSocket();
   store.$reset();
-  const socket = fakeSocket();
-  store.socket = socket as unknown as WebSocket;
+  store.connectionState = 'connected';
   store.pingDevice = 1;
   store.pingClient = 2;
 
   store.onSend(KEY.INFO);
 
-  assert.equal(socket.sent.length, 1);
+  assert.equal(transport.sent.length, 1);
   // A key-only frame is a request: one byte with the protocol index.
-  assert.equal(socket.sent[0].byteLength, 1);
-  assert.equal(new DataView(socket.sent[0]).getUint8(0), KEY.INFO);
+  assert.equal(transport.sent[0].byteLength, 1);
+  assert.equal(new DataView(transport.sent[0]).getUint8(0), KEY.INFO);
 });
 
-test('WebSocket.onSend skips a closed socket and a stale connection', () => {
+test('WebSocket.onSend skips a closed transport and a stale connection', () => {
+  const transport = fakeTransport('closed');
+  resetDeviceClient();
+  registerDeviceTransport(() => transport as IDeviceTransport);
   const store = useWebSocket();
   store.$reset();
 
-  const closed = fakeSocket(WebSocket.CLOSED);
-  store.socket = closed as unknown as WebSocket;
   store.onSend(KEY.INFO);
-  assert.equal(closed.sent.length, 0);
+  assert.equal(transport.sent.length, 0);
 
-  const open = fakeSocket();
-  store.socket = open as unknown as WebSocket;
+  transport.state = 'open';
+  store.connectionState = 'connected';
   store.pingDevice = 0;
   store.pingClient = 60000; // a minute without a pong counts as disconnected
   store.onSend(KEY.INFO);
-  assert.equal(open.sent.length, 0);
+  assert.equal(transport.sent.length, 0);
+});
+
+test('WebSocket connection state drives isConnect immediately on close and error', () => {
+  const store = useWebSocket();
+  store.$reset();
+  assert.equal(store.connectionState, 'idle');
+  assert.equal(store.isConnect, false);
+
+  store.onConnecting();
+  assert.equal(store.connectionState, 'connecting');
+  assert.equal(store.isConnect, false);
+
+  store.onopen();
+  assert.equal(store.connectionState, 'connected');
+  assert.equal(store.isConnect, true);
+
+  store.onclose({});
+  assert.equal(store.connectionState, 'disconnected');
+  assert.equal(store.isConnect, false);
+
+  store.onopen();
+  store.onerror({});
+  assert.equal(store.connectionState, 'disconnected');
+  assert.equal(store.isConnect, false);
+});
+
+test('WebSocket stale state follows missed device activity and reconnects explicitly', () => {
+  const store = useWebSocket();
+  store.$reset();
+  store.onopen();
+  store.pingDevice = 0;
+  store.pingClient = 30000;
+
+  assert.equal(store.isStale, true);
+  assert.equal(store.isConnect, false);
+
+  store.onStale();
+  assert.equal(store.connectionState, 'stale');
+  assert.equal(store.isConnect, false);
+
+  store.onReconnecting();
+  assert.equal(store.connectionState, 'reconnecting');
+  assert.equal(store.isConnect, false);
 });
 
 test('WebSocketStore.onMessage applies the expected state slice for each key', () => {

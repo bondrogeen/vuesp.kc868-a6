@@ -9,13 +9,10 @@
 // offsets and sizes are taken from the struct definitions above.
 
 static const DataField kDeviceFields[] = {
-    DATA_FIELD(Device, input, DATA_R),
-    DATA_FIELD(Device, output, DATA_RW),
     DATA_FIELD(Device, analog, DATA_RW),
     DATA_FIELD(Device, now, DATA_R),
     DATA_FIELD(Device, list, DATA_RW),
     DATA_FIELD(Device, message, DATA_RW),
-    DATA_FIELD(Device, inputButtons, DATA_RW),
 };
 
 static const uint8_t kDeviceFieldCount =

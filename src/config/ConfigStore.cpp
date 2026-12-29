@@ -50,19 +50,65 @@ static bool copyBytes(File& in, File* out, void* dst, size_t capacity, size_t si
 // Walks the records of an already opened store file. The visitor receives the
 // raw record header and its payload size and returns true to skip the payload
 // and continue, or false to stop right after the header (so the caller can
-// read the payload itself). Returns false when a record header is unreadable
-// or its payload cannot be skipped.
+// read the payload itself). A short header is Corrupt when the file is too
+// small for it and IoError when the bytes exist but cannot be read.
 template <typename Fn>
-static bool forEachRecord(File& file, uint16_t recordCount, Fn visitor) {
+static TConfigStatus forEachRecord(File& file, uint16_t recordCount, Fn visitor) {
   for (uint16_t i = 0; i < recordCount; i++) {
     uint8_t header[kStoreRecordHeaderSize];
-    if (file.read(header, sizeof(header)) != sizeof(header)) return false;
+    const size_t headerPos = file.position();
+    const size_t fileSize = file.size();
+    if (headerPos > fileSize || fileSize - headerPos < sizeof(header)) {
+      return TConfigStatus::Corrupt;
+    }
+    if (file.read(header, sizeof(header)) != sizeof(header)) {
+      return TConfigStatus::IoError;
+    }
 
     const uint16_t size = parseRecordHeader(header).size;
-    if (!visitor(header, size)) return true;
-    if (!file.seek(file.position() + size)) return false;
+    if (!visitor(header, size)) return TConfigStatus::Ok;
+
+    const size_t position = file.position();
+    if (position > fileSize || size > fileSize - position) {
+      return TConfigStatus::Corrupt;
+    }
+    if (!file.seek(position + size)) return TConfigStatus::IoError;
   }
-  return true;
+  return TConfigStatus::Ok;
+}
+
+TConfigStatus ConfigStore::loadFileState() {
+  if (!LittleFS.exists(_path)) {
+    _state = TConfigStoreState::Empty;
+    return TConfigStatus::NotFound;
+  }
+
+  File file = LittleFS.open(_path, "r");
+  if (!file) {
+    _state = TConfigStoreState::IoError;
+    return TConfigStatus::IoError;
+  }
+
+  uint16_t recordCount = 0;
+  uint32_t payloadSize = 0;
+  TConfigStatus status = readHeader(file, &recordCount, &payloadSize);
+  if (status == TConfigStatus::Ok) {
+    status = validateRecords(file, recordCount, payloadSize);
+  }
+  file.close();
+
+  if (status == TConfigStatus::IoError) {
+    _state = TConfigStoreState::IoError;
+    return TConfigStatus::IoError;
+  }
+
+  if (status != TConfigStatus::Ok) {
+    _state = TConfigStoreState::Corrupt;
+    return TConfigStatus::Corrupt;
+  }
+
+  _state = TConfigStoreState::Ready;
+  return TConfigStatus::Ok;
 }
 
 bool ConfigStore::begin(const char* path) {
@@ -70,8 +116,7 @@ bool ConfigStore::begin(const char* path) {
   _path[sizeof(_path) - 1] = '\0';
   snprintf(_tmpPath, sizeof(_tmpPath), "%s.tmp", _path);
 
-  _filePresent = false;
-  _fileValid = false;
+  _state = TConfigStoreState::Empty;
   _dirty = false;
   _lastFlush = 0;
   _pendingCount = 0;
@@ -80,63 +125,69 @@ bool ConfigStore::begin(const char* path) {
   if (!LittleFS.exists("/tmp")) LittleFS.mkdir("/tmp");
   LittleFS.remove(_tmpPath);
 
-  if (!LittleFS.exists(_path)) return true;
-  _filePresent = true;
+  const TConfigStatus status = loadFileState();
+  if (status == TConfigStatus::IoError) return false;
 
-  File file = LittleFS.open(_path, "r");
-  if (!file) return true;
-
-  uint16_t recordCount = 0;
-  uint32_t payloadSize = 0;
-  const bool valid = readHeader(file, &recordCount, &payloadSize) &&
-                     validateRecords(file, recordCount, payloadSize);
-  file.close();
-
-  if (!valid) {
+  if (status == TConfigStatus::Corrupt) {
 #if CONFIG_STORE_KEEP_BAD
     LittleFS.remove(CONFIG_BAD_PATH);
-    if (LittleFS.rename(_path, CONFIG_BAD_PATH)) _filePresent = false;
+    if (LittleFS.rename(_path, CONFIG_BAD_PATH)) {
+      _state = TConfigStoreState::Empty;
+      return true;
+    }
 #endif
     return true;
   }
 
-  _fileValid = true;
   return true;
 }
 
-bool ConfigStore::readHeader(File& file, uint16_t* recordCount, uint32_t* payloadSize) {
+TConfigStatus ConfigStore::readHeader(File& file, uint16_t* recordCount,
+                                      uint32_t* payloadSize) {
   uint8_t header[kStoreHeaderSize];
-  file.seek(0);
-  if (file.read(header, sizeof(header)) != sizeof(header)) return false;
+  if (!file.seek(0)) return TConfigStatus::IoError;
+
+  const size_t fileSize = file.size();
+  if (fileSize < kStoreHeaderSize) return TConfigStatus::Corrupt;
+  if (file.read(header, sizeof(header)) != sizeof(header)) return TConfigStatus::IoError;
 
   const IStoreHeader parsed = parseStoreHeader(header);
-  if (!parsed.magicOk) return false;
-  if (parsed.format != CONFIG_STORE_FORMAT_VERSION) return false;
-  if (!parsed.crcOk) return false;
-  if ((size_t)kStoreHeaderSize + parsed.payloadSize > file.size()) return false;
+  if (!parsed.magicOk) return TConfigStatus::Corrupt;
+  if (parsed.format != CONFIG_STORE_FORMAT_VERSION) return TConfigStatus::Corrupt;
+  if (!parsed.crcOk) return TConfigStatus::Corrupt;
+  if (parsed.payloadSize > fileSize - kStoreHeaderSize) return TConfigStatus::Corrupt;
 
   *recordCount = parsed.recordCount;
   *payloadSize = parsed.payloadSize;
-  return true;
+  return TConfigStatus::Ok;
 }
 
-bool ConfigStore::validateRecords(File& file, uint16_t recordCount, uint32_t payloadSize) {
+TConfigStatus ConfigStore::validateRecords(File& file, uint16_t recordCount,
+                                            uint32_t payloadSize) {
   uint32_t sum = 0;
 
   for (uint16_t i = 0; i < recordCount; i++) {
     uint8_t header[kStoreRecordHeaderSize];
-    if (file.read(header, sizeof(header)) != sizeof(header)) return false;
+    const size_t headerPos = file.position();
+    const size_t fileSize = file.size();
+    if (headerPos > fileSize || fileSize - headerPos < sizeof(header)) {
+      return TConfigStatus::Corrupt;
+    }
+    if (file.read(header, sizeof(header)) != sizeof(header)) {
+      return TConfigStatus::IoError;
+    }
 
     const uint16_t size = parseRecordHeader(header).size;
     const size_t position = file.position();
-    const size_t fileSize = file.size();
-    if (position > fileSize || size > fileSize - position) return false;
-    if (!file.seek(position + size)) return false;
+    if (position > fileSize || size > fileSize - position) {
+      return TConfigStatus::Corrupt;
+    }
+    if (!file.seek(position + size)) return TConfigStatus::IoError;
 
     sum += kStoreRecordHeaderSize + size;
   }
 
-  return sum == payloadSize;
+  return sum == payloadSize ? TConfigStatus::Ok : TConfigStatus::Corrupt;
 }
 
 ConfigStore::Pending* ConfigStore::findPending(const char* key) {
@@ -149,50 +200,62 @@ ConfigStore::Pending* ConfigStore::findPending(const char* key) {
 TConfigStatus ConfigStore::read(const char* key, void* data, size_t capacity,
                                 uint16_t version, size_t* actual) {
   if (actual) *actual = 0;
-  if (!_filePresent) return TConfigStatus::NotFound;
-  if (!_fileValid) return TConfigStatus::Corrupt;
+  if (_state == TConfigStoreState::Empty) return TConfigStatus::NotFound;
+  if (_state == TConfigStoreState::Corrupt) return TConfigStatus::Corrupt;
+  if (_state == TConfigStoreState::IoError) {
+    const TConfigStatus status = loadFileState();
+    if (status == TConfigStatus::IoError) return TConfigStatus::IoError;
+    if (status == TConfigStatus::NotFound) return TConfigStatus::NotFound;
+    if (status == TConfigStatus::Corrupt) return TConfigStatus::Corrupt;
+  }
 
   File file = LittleFS.open(_path, "r");
   if (!file) return TConfigStatus::IoError;
 
   uint16_t recordCount = 0;
   uint32_t payloadSize = 0;
-  if (!readHeader(file, &recordCount, &payloadSize)) {
+  const TConfigStatus headerStatus = readHeader(file, &recordCount, &payloadSize);
+  if (headerStatus != TConfigStatus::Ok) {
     file.close();
-    return TConfigStatus::Corrupt;
+    return headerStatus;
   }
 
   TConfigStatus status = TConfigStatus::NotFound;
-  const bool walked = forEachRecord(file, recordCount, [&](const uint8_t* header, uint16_t size) {
-    const IStoreRecordHeader record = parseRecordHeader(header);
-    if (strncmp(record.key, key, kStoreRecordKeyLen) != 0) return true;
+  const TConfigStatus walkStatus =
+      forEachRecord(file, recordCount, [&](const uint8_t* header, uint16_t size) {
+        const IStoreRecordHeader record = parseRecordHeader(header);
+        if (strncmp(record.key, key, kStoreRecordKeyLen) != 0) return true;
 
-    if (record.version != version) {
-      status = TConfigStatus::VersionMismatch;
-      return false;
-    }
-    if (size > capacity) {
-      status = TConfigStatus::TooLarge;
-      return false;
-    }
+        if (record.version != version) {
+          status = TConfigStatus::VersionMismatch;
+          return false;
+        }
+        if (size > capacity) {
+          status = TConfigStatus::TooLarge;
+          return false;
+        }
 
-    uint32_t crc = 0;
-    if (!copyBytes(file, nullptr, data, capacity, size, &crc)) {
-      status = TConfigStatus::Corrupt;
-      return false;
-    }
-    if (crc != record.crc) {
-      status = TConfigStatus::Corrupt;
-      return false;
-    }
+        const size_t dataPos = file.position();
+        uint32_t crc = 0;
+        if (!copyBytes(file, nullptr, data, capacity, size, &crc)) {
+          const size_t fileSize = file.size();
+          status = (dataPos > fileSize || size > fileSize - dataPos)
+                       ? TConfigStatus::Corrupt
+                       : TConfigStatus::IoError;
+          return false;
+        }
+        if (crc != record.crc) {
+          status = TConfigStatus::Corrupt;
+          return false;
+        }
 
-    if (actual) *actual = size;
-    status = TConfigStatus::Ok;
-    return false;
-  });
+        if (actual) *actual = size;
+        status = TConfigStatus::Ok;
+        return false;
+      });
 
   file.close();
-  return walked ? status : TConfigStatus::Corrupt;
+  return walkStatus == TConfigStatus::Ok ? status : walkStatus;
 }
 
 TConfigStatus ConfigStore::write(const char* key, const void* data, size_t size,
@@ -202,22 +265,20 @@ TConfigStatus ConfigStore::write(const char* key, const void* data, size_t size,
   if (size > 0 && !data) return TConfigStatus::Invalid;
 
   Pending* pending = findPending(key);
+  const bool tail = pending && !pending->remove && pending->offset + pending->size == _arenaUsed;
+  const bool reuse = tail || (pending && !pending->remove && size <= pending->size);
+  const uint16_t offset = reuse ? pending->offset : _arenaUsed;
+  if (size > (size_t)(CONFIG_STORE_ARENA_SIZE - offset)) return TConfigStatus::NoSpace;
   if (!pending) {
     if (_pendingCount >= CONFIG_STORE_MAX_PENDING) return TConfigStatus::NoSpace;
     pending = &_pending[_pendingCount++];
     memset(pending, 0, sizeof(*pending));
     strncpy(pending->key, key, kStoreRecordKeyLen - 1);
   }
-
-  if (size > (size_t)(CONFIG_STORE_ARENA_SIZE - _arenaUsed)) {
-    return TConfigStatus::NoSpace;
-  }
-
-  const uint16_t offset = _arenaUsed;
   if (size > 0) memcpy(_arena + offset, data, size);
-  _arenaUsed += (uint16_t)size;
+  if (!reuse || tail) _arenaUsed = (uint16_t)(offset + size);
 
-  pending->offset = offset;
+  pending->offset = size ? offset : 0;
   pending->size = (uint16_t)size;
   pending->version = version;
   pending->remove = false;
@@ -247,27 +308,28 @@ TConfigStatus ConfigStore::remove(const char* key) {
 }
 
 bool ConfigStore::exists(const char* key) {
-  if (!_fileValid) return false;
+  if (_state != TConfigStoreState::Ready) return false;
 
   File file = LittleFS.open(_path, "r");
   if (!file) return false;
 
   uint16_t recordCount = 0;
   uint32_t payloadSize = 0;
-  if (!readHeader(file, &recordCount, &payloadSize)) {
+  if (readHeader(file, &recordCount, &payloadSize) != TConfigStatus::Ok) {
     file.close();
     return false;
   }
 
   bool found = false;
-  forEachRecord(file, recordCount, [&](const uint8_t* header, uint16_t) {
-    if (strncmp(parseRecordHeader(header).key, key, kStoreRecordKeyLen) != 0) return true;
-    found = true;
-    return false;
-  });
+  const TConfigStatus walkStatus =
+      forEachRecord(file, recordCount, [&](const uint8_t* header, uint16_t) {
+        if (strncmp(parseRecordHeader(header).key, key, kStoreRecordKeyLen) != 0) return true;
+        found = true;
+        return false;
+      });
 
   file.close();
-  return found;
+  return walkStatus == TConfigStatus::Ok && found;
 }
 
 bool ConfigStore::writeRecord(File& file, const char* key, const void* data, size_t size,
@@ -293,14 +355,21 @@ TConfigStatus ConfigStore::flush() {
   }
   _lastFlush = now;
 
+  // Never replace a file that exists but could not be read yet. Retry the
+  // read; only a confirmed corrupt or missing file may be rewritten.
+  if (_state == TConfigStoreState::IoError) {
+    const TConfigStatus status = loadFileState();
+    if (status == TConfigStatus::IoError) return TConfigStatus::IoError;
+  }
+
   bool hasWrite = false;
   for (uint8_t i = 0; i < _pendingCount; i++) {
     if (!_pending[i].remove) hasWrite = true;
     _pending[i].handled = false;
   }
 
-  // Only removals and no file yet: nothing to create.
-  if (!_fileValid && !hasWrite) {
+  // Only removals and no readable file yet: nothing to create.
+  if (_state != TConfigStoreState::Ready && !hasWrite) {
     _dirty = false;
     _pendingCount = 0;
     _arenaUsed = 0;
@@ -308,17 +377,20 @@ TConfigStatus ConfigStore::flush() {
   }
 
   File oldFile;
-  bool oldValid = _fileValid;
+  const bool oldValid = _state == TConfigStoreState::Ready;
   if (oldValid) {
     oldFile = LittleFS.open(_path, "r");
-    if (!oldFile) oldValid = false;
+    if (!oldFile) return TConfigStatus::IoError;
   }
 
   uint16_t oldCount = 0;
   uint32_t oldPayload = 0;
-  if (oldValid && !readHeader(oldFile, &oldCount, &oldPayload)) {
-    oldFile.close();
-    oldValid = false;
+  if (oldValid) {
+    const TConfigStatus headerStatus = readHeader(oldFile, &oldCount, &oldPayload);
+    if (headerStatus != TConfigStatus::Ok) {
+      oldFile.close();
+      return headerStatus;
+    }
   }
 
   LittleFS.remove(_tmpPath);
@@ -343,49 +415,68 @@ TConfigStatus ConfigStore::flush() {
   if (oldValid) {
     for (uint16_t i = 0; i < oldCount; i++) {
       uint8_t header[kStoreRecordHeaderSize];
-      if (oldFile.read(header, sizeof(header)) != sizeof(header)) {
+      const size_t headerPos = oldFile.position();
+      const size_t fileSize = oldFile.size();
+      if (headerPos > fileSize || fileSize - headerPos < sizeof(header)) {
         oldFile.close();
         out.close();
         LittleFS.remove(_tmpPath);
         return TConfigStatus::Corrupt;
       }
+      if (oldFile.read(header, sizeof(header)) != sizeof(header)) {
+        oldFile.close();
+        out.close();
+        LittleFS.remove(_tmpPath);
+        return TConfigStatus::IoError;
+      }
 
       const IStoreRecordHeader record = parseRecordHeader(header);
       const char* key = record.key;
       const uint16_t size = record.size;
+      const size_t dataPosition = oldFile.position();
+      if (dataPosition > fileSize || size > fileSize - dataPosition) {
+        oldFile.close();
+        out.close();
+        LittleFS.remove(_tmpPath);
+        return TConfigStatus::Corrupt;
+      }
       Pending* pending = findPending(key);
 
       if (pending) {
         pending->handled = true;
         if (!pending->remove) {
           if (pending->offset > _arenaUsed ||
-              pending->offset + pending->size > _arenaUsed ||
-              !writeRecord(out, pending->key, _arena + pending->offset, pending->size,
-                           pending->version)) {
+              pending->offset + pending->size > _arenaUsed) {
             oldFile.close();
             out.close();
             LittleFS.remove(_tmpPath);
             return TConfigStatus::Corrupt;
           }
+          if (!writeRecord(out, pending->key, _arena + pending->offset, pending->size,
+                           pending->version)) {
+            oldFile.close();
+            out.close();
+            LittleFS.remove(_tmpPath);
+            return TConfigStatus::IoError;
+          }
           recordCount++;
           payloadSize += kStoreRecordHeaderSize + pending->size;
         }
-        if (!oldFile.seek(oldFile.position() + size)) {
+        if (!oldFile.seek(dataPosition + size)) {
           oldFile.close();
           out.close();
           LittleFS.remove(_tmpPath);
-          return TConfigStatus::Corrupt;
+          return TConfigStatus::IoError;
         }
         continue;
       }
 
-      const size_t dataPosition = oldFile.position();
       uint32_t crc = 0;
       if (!copyBytes(oldFile, nullptr, nullptr, 0, size, &crc)) {
         oldFile.close();
         out.close();
         LittleFS.remove(_tmpPath);
-        return TConfigStatus::Corrupt;
+        return TConfigStatus::IoError;
       }
 
       if (crc != record.crc) {
@@ -399,7 +490,7 @@ TConfigStatus ConfigStore::flush() {
         oldFile.close();
         out.close();
         LittleFS.remove(_tmpPath);
-        return TConfigStatus::Corrupt;
+        return TConfigStatus::IoError;
       }
 
       if (out.write(header, sizeof(header)) != sizeof(header)) {
@@ -427,12 +518,16 @@ TConfigStatus ConfigStore::flush() {
     Pending& pending = _pending[i];
     if (pending.handled || pending.remove) continue;
     if (pending.offset > _arenaUsed ||
-        pending.offset + pending.size > _arenaUsed ||
-        !writeRecord(out, pending.key, _arena + pending.offset, pending.size,
-                     pending.version)) {
+        pending.offset + pending.size > _arenaUsed) {
       out.close();
       LittleFS.remove(_tmpPath);
       return TConfigStatus::Corrupt;
+    }
+    if (!writeRecord(out, pending.key, _arena + pending.offset, pending.size,
+                     pending.version)) {
+      out.close();
+      LittleFS.remove(_tmpPath);
+      return TConfigStatus::IoError;
     }
     recordCount++;
     payloadSize += kStoreRecordHeaderSize + pending.size;
@@ -464,8 +559,7 @@ TConfigStatus ConfigStore::flush() {
     return TConfigStatus::IoError;
   }
 
-  _filePresent = true;
-  _fileValid = true;
+  _state = TConfigStoreState::Ready;
   _dirty = false;
   _pendingCount = 0;
   _arenaUsed = 0;

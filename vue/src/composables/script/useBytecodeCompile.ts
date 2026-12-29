@@ -68,8 +68,6 @@ export const useBytecodeCompile = (scriptConstants?: Ref<IScriptConstants>) => {
     result.value = null;
   };
 
-  const getSourceLines = (source: string): number => source.split('\n').length;
-
   return {
     manifest,
     result,
@@ -81,6 +79,5 @@ export const useBytecodeCompile = (scriptConstants?: Ref<IScriptConstants>) => {
     loadCapabilities,
     compileSource,
     resetResult,
-    getSourceLines,
   };
 };

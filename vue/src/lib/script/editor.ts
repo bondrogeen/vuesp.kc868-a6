@@ -1,7 +1,7 @@
 import type { ISuggestion } from 'vuesp-components/types';
 
-import { getEventArgNames, getRemoteEvent } from './types.ts';
-import type { CapabilityManifest, CompileError, TRemoteEvents } from './types.ts';
+import type { CapabilityManifest, CompileError, TRemoteEvents } from 'vuesp-components/script/core';
+import { getEventArgNames, getRemoteEvent } from './profile.ts';
 
 export type CompletionKind =
   | 'keyword'
@@ -880,6 +880,3 @@ export function getCompletions(
   return sorted.length > 0 ? { items: sorted, start, end } : null;
 }
 
-// Kept for potential future use in tests or docs.
-export const EDITOR_KEYWORDS = [...KEYWORDS];
-export const EDITOR_BUILTINS = BUILTINS.map((item) => item.name);

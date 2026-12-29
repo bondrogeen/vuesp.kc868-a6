@@ -25,8 +25,10 @@ export interface IAppStore {
 }
 
 
+export type TConnectionState = 'idle' | 'connecting' | 'connected' | 'stale' | 'reconnecting' | 'disconnected';
+
 export interface IWebSocket {
-  socket: WebSocket | null;
+  connectionState: TConnectionState;
   pingClient: number;
   pingDevice: number;
   isInit: boolean;

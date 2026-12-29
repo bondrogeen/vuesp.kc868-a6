@@ -467,7 +467,7 @@
     "cancel": "Cancel",
     "delete": "Delete",
     "deleteConfirm": "Delete script?",
-    "deleteHint": "The script will be removed from the pack.",
+    "deleteHint": "The script will be removed from the device.",
     "deleted": "Script deleted",
     "download": "Download",
     "reloaded": "Reset",
@@ -507,7 +507,10 @@
     "vmUnavailable": "VM unavailable",
     "vmUnavailableHint": "The script module is disabled in the firmware or the VM is unavailable. Save and run are disabled.",
     "nameHint": "1–15 chars: a-z, 0-9, _ and -, first is a letter or _",
-    "nameTaken": "A script with this name already exists"
+    "nameTaken": "A script with this name already exists",
+      "invalidScriptFile": "Script file is corrupt or has an unsupported format.",
+      "sourceTooLong": "Source is too large: max 2048 UTF-8 bytes.",
+      "sourceMismatch": "Stored bytecode differs from the compile result. Check the source before running."
   },
   "storage": {
     "title": "Internal storage",

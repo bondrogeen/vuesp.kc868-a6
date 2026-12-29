@@ -2,10 +2,13 @@
 
 #if VUESP_DIAGNOSTICS
 
+#include <stddef.h>
 #include <Arduino.h>
 
 #include "../const/features.h"
 #include "../const/protocol.h"
+
+#if defined(ARDUINO)
 #if VUESP_DISCOVERY
 #include "../discovery/discovery.h"
 #endif
@@ -14,6 +17,10 @@
 #include "../runner/bytecode/BytecodeService.h"
 #endif
 #include "../webserver/webserver.h"
+#else
+extern uint8_t isConnected;
+uint8_t wsClientCount();
+#endif
 
 #define DIAG_SAMPLES 64
 
@@ -89,7 +96,6 @@ void diagLoopEnd() {
   if (!enabled) return;
 
   const uint32_t elapsed = (uint32_t)(micros() - loopStartedAt);
-  if (elapsed > 60000UL) return;  // 60 s: scans/OTA can legitimately be long
 
   loopCount++;
   loopLastUs = elapsed;

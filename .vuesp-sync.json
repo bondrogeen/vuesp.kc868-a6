@@ -11,8 +11,12 @@
     "vue/src/generated",
     "vue/src/components/service/ServiceGPIO.vue",
     "vue/src/pages/dashboard/index.vue",
-    "vue/index.html"
+    "vue/index.html",
+    "vue/src/stores/WebSocketStore.ts",
+    "vue/src/utils/boardPins.test.ts",
+    "vue/src/lib/script/compiler.test.ts",
+    "vue/src/lib/script/editor.test.ts"
   ],
   "ref": "master",
-  "commit": "8e723cf928fd00276821c1fd6b28121dba15a9cd"
+  "commit": "b9f5c1f50677ca48dbb7621fb76d909df39db71a"
 }

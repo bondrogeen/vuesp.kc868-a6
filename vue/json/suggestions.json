@@ -60,10 +60,17 @@
     "description": "Dallas sensor count."
   },
   {
-    "label": "udpData",
+    "label": "emit",
     "type": "func",
-    "insert": "udpData(${0})",
-    "detail": "udpData(type:number) => any",
-    "description": "Read UDP payload."
+    "insert": "emit(${0}, ${1})",
+    "detail": "emit(name:string, value:string | number | array) => delivered:number",
+    "description": "Publish typed event to subscribers."
+  },
+  {
+    "label": "getData",
+    "type": "func",
+    "insert": "getData(${0})",
+    "detail": "getData(type:number) => any",
+    "description": "Read event payload."
   }
 ]

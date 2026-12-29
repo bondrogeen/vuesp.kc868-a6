@@ -73,10 +73,6 @@ uint32_t lastWifiAttempt = 0;
 uint8_t wifiAttempts = 0;
 uint8_t isConnected = 0;
 
-void reboot() {
-  ESP.restart();
-}
-
 void WiFiEvent(WiFiEvent_t event) {
 #if VUESP_LOG_LEVEL >= 2
   VUESP_LOG(2, "[WiFi-event] event: %d\n", event);

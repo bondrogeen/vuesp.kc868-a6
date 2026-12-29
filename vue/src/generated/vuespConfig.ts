@@ -7,7 +7,7 @@ export const VUESP_CONFIG = {
     "name": "vuesp.kc868-a6",
     "board": "esp32",
     "buildProfile": "standard",
-    "firmwareVersion": "7.1.2",
+    "firmwareVersion": "7.2.0",
     "deviceName": "vuesp.kc868-a6"
   },
   "features": {
@@ -371,12 +371,21 @@ export const VUESP_CONFIG = {
         "requires": null
       },
       {
+        "id": 5,
+        "name": "emit",
+        "minArgs": 2,
+        "maxArgs": 2,
+        "ret": "int",
+        "description": "publish typed event",
+        "requires": null
+      },
+      {
         "id": 8,
-        "name": "udpData",
+        "name": "getData",
         "minArgs": 1,
         "maxArgs": 1,
         "ret": "any",
-        "description": "read UDP payload",
+        "description": "read event payload",
         "requires": null
       },
       {

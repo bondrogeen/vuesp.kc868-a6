@@ -2,7 +2,7 @@
 
 KC868-A6: 6 входов и 6 выходов.
 
-Проект собран на базе [Vuesp](https://github.com/bondrogeen/vuesp) (шаблон **7.1.2**): прошивка **7.1.2** PlatformIO + web UI **7.1.2** на Vue 3 и `vuesp-components@7.1.2`.
+Проект собран на базе [Vuesp](https://github.com/bondrogeen/vuesp) (шаблон **7.2.0**): прошивка **7.2.0** PlatformIO + web UI **7.2.0** на Vue 3 и `vuesp-components@7.1.4`.
 
 ## Документация
 
@@ -14,12 +14,13 @@ KC868-A6: 6 входов и 6 выходов.
 - RTC DS3231 (`0x68`), 4 ADC и 2 DAC, RS485 (MAX13487EESA), RS232 (SP3232EEN) с веб-терминалом, SPI-интерфейс LoRa SX1278/nRF24L01.
 - Структуры протокола разделены по модулям (`src/modbus/protocol.h`, `src/runner/protocol.h`, `src/serial/protocol.h`, `src/discovery/protocol/structs.h`), генерируемый манифест — `src/generated/protocol.modules.h`.
 - HTTP API вынесено под `/api` (`/api/fs`, `/api/update`, `/api/vm/*`, `/api/sd/*`).
-- Функции ScriptRunner `input(pin)`, `output(pin, value)`, `mbRead`, `mbWrite`, `mbWritable`, `mbQuality`, `ds`, `dsCount`, события `port`/`port_c`/`port_l`/`port_r` и `modbus_read`/`modbus_write`/`modbus_error`, примеры в студии скриптов.
+- Функции ScriptRunner `input(pin)`, `output(pin, value)`, `emit`, `getData`, `mbRead`, `mbWrite`, `mbWritable`, `mbQuality`, `ds`, `dsCount`, события `port`/`port_c`/`port_l`/`port_r` и `modbus_read`/`modbus_write`/`modbus_error`, примеры в студии скриптов.
 - Modbus RTU slave/master на RS485 (MAX13487EESA, TX27/RX14, без DE); карта — `config/modbus/map.yaml`, платовые hooks — `src/device/modbusBoard.cpp`.
 - Универсальный slave-банк `100–227` для скриптов: `mbRead`, `mbWrite`, `mbWritable`, `mbQuality`, события `modbus_read` / `modbus_write` / `modbus_error`.
 - Настройки устройства и портов — в `ConfigStore` (`/tmp/config.bin`), протокол — `src/const/protocol.h`.
-- Дефолтные скрипты — `scripts/defaults/*.js`; пакет собирается `npm run default-scripts` и встраивается в прошивку.
-- Диагностика загрузки и loop-метрик; файловый менеджер LittleFS (`/device/storage/`) и страница виджетов (`/widgets/`).
+- Дефолтные скрипты — `scripts/defaults/*.js`; `npm run default-scripts` компилирует их в `/scripts/<name>.bc` в `data/scripts` (образ LittleFS) и обновляет `scripts/defaults/files.generated.json`.
+- Диагностика загрузки и loop-метрик; `RestartService` с ожиданием сброса `ConfigStore`; lifecycle модулей из `vuesp.config.yaml` (`moduleLifecycle.h`).
+- Файловый менеджер LittleFS (`/device/storage/`) и страница виджетов (`/widgets/`).
 
 ## Плата и окружение
 

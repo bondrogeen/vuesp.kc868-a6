@@ -5,14 +5,14 @@
 #include <stdint.h>
 
 // Serialized bytecode control plane: WebSocket commands are queued here and
-// executed from loop(), so the VM and the script pack stay single-owner.
+// executed from loop(), so per-script storage and the VM stay single-owner.
 class ScriptProtocol {
  public:
   void begin();
   void loop();
 
   bool onWsCommand(const uint8_t* data, size_t len, uint32_t clientId);
-  bool queueSave(const char* name, uint16_t requestId, uint8_t flags);
+  bool queueSave(const char* name, uint16_t requestId, bool runAfter);
 
   // Broadcast the current state of a script after the VM finishes it.
   void sendState(uint8_t id);
@@ -26,7 +26,7 @@ class ScriptProtocol {
 
   struct Request {
     uint8_t action;
-    uint8_t flags;
+    bool runAfter;
     uint16_t requestId;
     uint32_t clientId;
     char name[16];

@@ -1,8 +1,9 @@
 #pragma once
 
 // Private declarations shared between the gpio translation units
-// (gpio.cpp, gpioInterrupt.cpp, gpioButton.cpp, gpioDallas.cpp,
-// gpioConfig.cpp). Not part of the public gpio.h interface.
+// (gpio.cpp, gpioPorts.cpp, gpioValues.cpp, gpioAssign.cpp,
+// gpioInterrupt.cpp, gpioButton.cpp, gpioDallas.cpp, gpioConfig.cpp).
+// Not part of the public gpio.h interface.
 
 #include "../config/ConfigStore.h"
 #include "../const/features.h"
@@ -12,7 +13,7 @@
 #include "../runner/bytecode/BytecodeService.h"
 #endif
 
-// Port table size per board, matching the ports[] definitions in gpio.cpp.
+// Port table size per board, matching the ports[] definitions in gpioPorts.cpp.
 #if defined(ESP8266)
 constexpr size_t PORTS_MAX = 12;
 #elif defined(ARDUINO_ESP32C3_DEV)
@@ -34,16 +35,37 @@ extern IGpioRuntime runtime[];
 // Active button gesture mask (gpioInterrupt.cpp), scanned by gpioButton.cpp.
 extern uint64_t gpioGestureActive;
 
-// Port helpers (gpio.cpp).
+// Port table, pending draft and helpers (gpioPorts.cpp).
 uint8_t pinModeOf(uint8_t mode);
 bool isInputMode(const Port& port);
 bool isInterruptInput(const Port& port);
 bool usesChangeInterrupt(const Port& input);
+int findPortIndex(uint8_t gpio);
 Port* findPortByGpio(uint8_t gpio);
 bool isFixedGpio(uint8_t gpio);
 void sanitizePort(uint8_t i);
 void normalizeFixedPort(uint8_t i);
 void sendPortState(uint8_t i);
+void updatePort();
+bool isPortEdited(uint8_t i);
+Port* draftPort(uint8_t i);
+const Port* prepareDraftForSave();
+void resetPortDraft();
+bool rebootAfterSavePending();
+void setRebootAfterSave(bool pending);
+
+// Pin runtime I/O (gpioValues.cpp).
+void initGPIO();
+void getAll();
+void getADC();
+void setValueUpdate();
+void processADC(uint32_t now);
+void stateChangeProvider(uint8_t gpio, uint16_t value);
+bool portProvider(uint8_t gpio, uint8_t action, uint16_t& value);
+
+// Default service pin assignment (gpioAssign.cpp).
+void markUsbBridgePins();
+void applyDefaultServicePins();
 
 // Interrupt runtime (gpioInterrupt.cpp).
 void gpioInterruptReset();

@@ -49,6 +49,18 @@
             "discovery/*"
           ]
         },
+        "lifecycle": {
+          "order": 60,
+          "include": "src/discovery/discovery.h",
+          "setup": {
+            "call": "setupDiscovery",
+            "stage": "setup-after-server"
+          },
+          "loop": {
+            "call": "loopDiscovery",
+            "stage": "loop-before-server"
+          }
+        },
         "protocol": {
           "file": "src/discovery/protocol/structs.h",
           "structs": [
@@ -121,6 +133,20 @@
             "i2c/*"
           ]
         },
+        "lifecycle": {
+          "order": 40,
+          "include": "src/i2c/i2c_service.h",
+          "setup": [
+            {
+              "call": "setupI2cModule",
+              "stage": "setup-before-device"
+            },
+            {
+              "call": "setupI2cScriptModule"
+            }
+          ],
+          "loop": "loopI2c"
+        },
         "protocol": {
           "file": "src/i2c/protocol.h",
           "structs": [
@@ -168,6 +194,13 @@
             "modbus/*"
           ]
         },
+        "lifecycle": {
+          "order": 30,
+          "include": "src/modbus/modbus.h",
+          "first": "setupFirstModbus",
+          "setup": "setupModbus",
+          "loop": "loopModbus"
+        },
         "protocol": {
           "file": "src/modbus/protocol.h",
           "structs": [
@@ -212,6 +245,19 @@
           "exclude": [
             "runner/*"
           ]
+        },
+        "lifecycle": {
+          "order": 70,
+          "include": "src/runner/runner.h",
+          "setup": {
+            "call": "setupScript",
+            "stage": "setup-after-server"
+          },
+          "loop": {
+            "call": "loopScript",
+            "stage": "loop-after-wifi"
+          },
+          "time": "emitScriptTimeEvent"
         },
         "protocol": {
           "file": "src/runner/protocol.h",
@@ -262,6 +308,12 @@
             "serial/*"
           ]
         },
+        "lifecycle": {
+          "order": 50,
+          "include": "src/serial/serial.h",
+          "setup": "setupSerial",
+          "loop": "loopSerial"
+        },
         "protocol": {
           "file": "src/serial/protocol.h",
           "structs": [
@@ -301,6 +353,11 @@
           "exclude": [
             "storage/*"
           ]
+        },
+        "lifecycle": {
+          "order": 20,
+          "include": "src/storage/sd_manager.h",
+          "setup": "setupStorage"
         }
       },
       "web": {
@@ -336,6 +393,19 @@
           "exclude": [
             "usb/*"
           ]
+        },
+        "lifecycle": {
+          "order": 10,
+          "include": "src/usb/usb.h",
+          "first": {
+            "call": "setupFirstUsb",
+            "stage": "first-before-device"
+          },
+          "setup": {
+            "call": "setupUsb",
+            "stage": "setup-after-server"
+          },
+          "loop": "loopUsb"
         }
       },
       "web": {

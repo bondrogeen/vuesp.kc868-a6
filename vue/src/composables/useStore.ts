@@ -15,7 +15,8 @@ export const useStore = () => {
 
   const onDialog = appStore.setDialog;
   const wsSend = webSocketStore.onSend;
+  const sendMessage = webSocketStore.sendMessage;
   const changeTheme = appStore.changeTheme;
 
-  return { ...socket, ...app, isInit, onDialog, changeTheme, wsSend };
+  return { ...socket, ...app, isInit, onDialog, changeTheme, wsSend, sendMessage };
 };

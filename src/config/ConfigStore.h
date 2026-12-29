@@ -56,6 +56,13 @@ enum class TConfigStatus : uint8_t {
   Deferred
 };
 
+enum class TConfigStoreState : uint8_t {
+  Empty = 0,
+  Ready,
+  Corrupt,
+  IoError
+};
+
 namespace fs {
 class File;
 }
@@ -72,6 +79,7 @@ class ConfigStore {
 
   TConfigStatus flush();
   bool dirty() const { return _dirty; }
+  TConfigStoreState state() const { return _state; }
 
  private:
   struct Pending {
@@ -85,8 +93,7 @@ class ConfigStore {
 
   char _path[24];
   char _tmpPath[28];
-  bool _filePresent;
-  bool _fileValid;
+  TConfigStoreState _state;
   bool _dirty;
   uint32_t _lastFlush;
   uint8_t _pendingCount;
@@ -95,8 +102,12 @@ class ConfigStore {
   uint16_t _arenaUsed;
 
   Pending* findPending(const char* key);
-  bool readHeader(fs::File& file, uint16_t* recordCount, uint32_t* payloadSize);
-  bool validateRecords(fs::File& file, uint16_t recordCount, uint32_t payloadSize);
+  // Re-reads the store file and updates _state to Empty, Ready, Corrupt or
+  // IoError. Returns NotFound for Empty, Ok for Ready, Corrupt for Corrupt and
+  // IoError for IoError.
+  TConfigStatus loadFileState();
+  TConfigStatus readHeader(fs::File& file, uint16_t* recordCount, uint32_t* payloadSize);
+  TConfigStatus validateRecords(fs::File& file, uint16_t recordCount, uint32_t payloadSize);
   bool writeRecord(fs::File& file, const char* key, const void* data, size_t size,
                    uint16_t version);
 };

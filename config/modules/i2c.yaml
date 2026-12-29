@@ -26,6 +26,14 @@ firmware:
   srcFilter:
     exclude:
       - i2c/*
+  lifecycle:
+    order: 40
+    include: src/i2c/i2c_service.h
+    setup:
+      - call: setupI2cModule
+        stage: setup-before-device
+      - call: setupI2cScriptModule
+    loop: loopI2c
   protocol:
     file: src/i2c/protocol.h
     structs: [I2c]

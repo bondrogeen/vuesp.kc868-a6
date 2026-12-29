@@ -20,3 +20,20 @@ void setupRunner() {
   bytecodeService.vm().setLogProvider(sendLog);
   bytecodeService.vm().setCompleteCallback(onScriptComplete);
 }
+
+void setupScript() {
+  setupRunner();
+  bytecodeService.begin();
+  scriptProtocol.begin();
+}
+
+void loopScript(uint32_t now) {
+  bytecodeService.loop(now);
+  scriptProtocol.loop();
+}
+
+void emitScriptTimeEvent(uint32_t seconds) {
+  const int32_t hours = (int32_t)((seconds / 3600) % 24);
+  const int32_t minutes = (int32_t)((seconds / 60) % 60);
+  bytecodeService.vm().emitEvent("time", 2, hours, minutes);
+}

@@ -76,10 +76,10 @@ const createInitialTree = (): Record<string, IDemoFileEntry[]> => ({
 		file('style.d4e5f6.css.gz', 42118),
 	],
 	'/scripts': [
-		file('boot.vsp', 512),
-		file('blink.vsp', 384),
-		file('gpio_demo.vsp', 640),
-		file('thermo_fan.vsp', 768),
+		file('boot.bc', 512),
+		file('blink.bc', 384),
+		file('gpio_demo.bc', 640),
+		file('thermo_fan.bc', 768),
 	],
 	'/logs': [
 		file('boot.log', 4096),
@@ -338,7 +338,7 @@ const createInitialContents = (
 const createPlaceholder = (path: string): string | Uint8Array => {
 	const extension = extensionOf(path);
 	if (extension === 'json') return '{}';
-	if (extension === 'md' || extension === 'log' || extension === 'txt' || extension === 'vsp' || extension === 'html' || extension === 'js' || extension === 'css') {
+	if (extension === 'md' || extension === 'log' || extension === 'txt' || extension === 'html' || extension === 'js' || extension === 'css') {
 		return `Demo placeholder: ${path}\n`;
 	}
 	return new Uint8Array(0);
@@ -348,7 +348,7 @@ const contentType = (path: string): string => {
 	const extension = extensionOf(path);
 	if (extension === 'json') return 'application/json';
 	if (extension === 'md') return 'text/markdown';
-	if (extension === 'log' || extension === 'txt' || extension === 'vsp' || extension === 'html' || extension === 'js' || extension === 'css') {
+	if (extension === 'log' || extension === 'txt' || extension === 'html' || extension === 'js' || extension === 'css') {
 		return 'text/plain';
 	}
 	return 'application/octet-stream';

@@ -152,6 +152,9 @@ class DeviceProtocol {
   bool sendUnsubscribe(uint32_t peerId, const char* name, uint8_t nameLen);
   bool sendEvent(uint32_t peerId, const char* name, uint8_t nameLen,
                  const int32_t* args, uint8_t count);
+  bool sendEventValue(uint32_t peerId, const char* name, uint8_t nameLen,
+                      uint8_t valueType, const uint8_t* payload,
+                      uint16_t payloadLen);
   bool sendAnnounce();
 
   void handleIncomingData(uint32_t senderAddress, const uint8_t* data, size_t length);

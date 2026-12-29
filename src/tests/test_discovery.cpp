@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../discovery/RemoteEvents.h"
 #include "../discovery/protocol/DeviceProtocol.h"
 #include "arduino_stub.h"
 
@@ -278,6 +279,44 @@ static void testBinaryPayloadStillWorks() {
          "BINARY payload does not call other callbacks");
 }
 
+static void testIncomingTypedEventRouting() {
+  DeviceProtocol protocol;
+  protocol.setup(0x01020304);
+
+  int calls = 0;
+  RemoteEventPacket last = {};
+  protocol.onRemoteEvent([&](uint32_t senderId, const RemoteEventPacket& packet) {
+    calls++;
+    last = packet;
+    (void)senderId;
+  });
+
+  uint8_t frame[128];
+  const uint8_t payload[4] = {0x10, 0x20, 0x30, 0x40};
+  const uint32_t peerId = 0xA1B2C3D4;
+  size_t length = encodeRemoteEventValueFrame(
+      frame, sizeof(frame), peerId, 0x01020304, "sensor", 6,
+      REMOTE_VALUE_FLOAT, payload, sizeof(payload));
+  protocol.handleIncomingData(0x0A000020, frame, length);
+  expect(calls == 1 && last.kind == REMOTE_EVENT_KIND_VALUE &&
+             last.valueType == REMOTE_VALUE_FLOAT && last.payloadLen == 4 &&
+             last.payload != nullptr &&
+             memcmp(last.payload, payload, sizeof(payload)) == 0,
+         "typed EVENT routed with kind and payload");
+  expect(protocol.getPeer(peerId) != nullptr,
+         "typed EVENT registers sender peer");
+
+  length = encodeRemoteEventValueFrame(
+      frame, sizeof(frame), peerId, 0x01020305, "sensor", 6,
+      REMOTE_VALUE_FLOAT, payload, sizeof(payload));
+  protocol.handleIncomingData(0x0A000020, frame, length);
+  expect(calls == 1, "typed EVENT for another target is dropped");
+
+  frame[14] = 0xFF;
+  protocol.handleIncomingData(0x0A000020, frame, length);
+  expect(calls == 1, "malformed typed EVENT is ignored");
+}
+
 struct RawWriterState {
   const char* text;
 };
@@ -419,6 +458,7 @@ int main() {
   testReceiveAnnounce();
   testIgnoreInvalidAnnounce();
   testBinaryPayloadStillWorks();
+  testIncomingTypedEventRouting();
   testRawTextCallback();
   testRawTextUnicast();
 

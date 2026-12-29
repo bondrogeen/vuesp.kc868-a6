@@ -1,4 +1,4 @@
-# Canonical bytecode opcode table for ScriptRunner VBC1.
+# Canonical bytecode opcode table for ScriptRunner VBC3.
 # `code` is the wire opcode. `operands` are encoded in order, little-endian.
 # `pop`/`push` describe the value-stack effect for the verifier.
 opcodes:

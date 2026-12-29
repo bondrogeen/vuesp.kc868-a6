@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { configureScriptCore } from 'vuesp-components/script/core';
-import { DEFAULT_MANIFEST } from './types.ts';
-import type { CapabilityManifest } from './types.ts';
+import type { CapabilityManifest } from 'vuesp-components/script/core';
+import { DEFAULT_MANIFEST } from './profile.ts';
 import { computeErrorRanges, getCompletions, highlightBytecode, normalizeSuggestionInsert } from './editor.ts';
 import type { ISuggestion } from 'vuesp-components/types';
 
@@ -20,7 +20,7 @@ const constantsManifest: CapabilityManifest = {
     { name: 'DEF_UDP_FLOAT', type: 'int', value: 3, group: 'udp', description: 'float32' },
     { name: 'DEF_UDP_BYTES', type: 'int', value: 4, group: 'udp', description: 'Bytes, 64 max' },
   ],
-  constantArgs: { udpData: ['udp'] },
+  constantArgs: { getData: ['udp'] },
 };
 const scripts = ['boot', 'blink', 'display', 'chain'];
 
@@ -191,8 +191,10 @@ test('ds helpers and count are suggested from the manifest', () => {
   assert.ok(labels('ds').includes('ds'));
 });
 
-test('udpData is suggested and old helpers are gone', () => {
-  assert.ok(labels('udpD').includes('udpData'));
+test('getData and emit are suggested and old helpers are gone', () => {
+  assert.ok(labels('getD').includes('getData'));
+  assert.ok(labels('em').includes('emit'));
+  assert.ok(!labels('udpD').includes('udpData'));
   assert.ok(!labels('udpT').includes('udpText'));
   assert.ok(!labels('udpI').includes('udpInt'));
   assert.ok(!labels('udpB').includes('udpByte'));
@@ -206,8 +208,8 @@ test('constants are suggested with short details', () => {
   assert.ok(result.items.every((item) => item.kind === 'constant'));
 });
 
-test('udpData argument suggests the udp constants', () => {
-  const source = 'udpData(';
+test('getData argument suggests the udp constants', () => {
+  const source = 'getData(';
   const result = getCompletions(source, source.length, constantsManifest, scripts);
   assert.ok(result);
   assert.equal(result.start, 8);
@@ -216,8 +218,8 @@ test('udpData argument suggests the udp constants', () => {
   assert.ok(result.items.every((item) => item.kind === 'constant'));
 });
 
-test('udpData numeric argument filters and inserts a constant name', () => {
-  const source = 'udpData(2';
+test('getData numeric argument filters and inserts a constant name', () => {
+  const source = 'getData(2';
   const result = getCompletions(source, source.length, constantsManifest, scripts);
   assert.ok(result);
   assert.ok(result.items.some((item) => item.insert === 'DEF_UDP_UINT'));
@@ -226,7 +228,7 @@ test('udpData numeric argument filters and inserts a constant name', () => {
 
 test('caret at the start of a word does not open suggestions', () => {
   assert.equal(getCompletions('log', 0, manifest, scripts), null);
-  assert.equal(getCompletions('udpData(DEF_UDP_UINT)', 8, constantsManifest, scripts), null);
+  assert.equal(getCompletions('getData(DEF_UDP_UINT)', 8, constantsManifest, scripts), null);
 });
 
 test('caret inside a word still opens suggestions', () => {
@@ -579,6 +581,36 @@ test('subscribe event completion uses local manifest argument names', () => {
   assert.ok(item);
   assert.equal(item.detail, 'gpio, value');
   assert.equal(item.signature, "subscribe(peerId, 'btn', (gpio, value) => ...)");
+});
+
+test('typed subscribe handler completion uses cached type and size names', () => {
+  const source = "subscribe(12882553, 'te";
+  const result = getCompletions(source, source.length, manifest, scripts, false, [], [], {
+    temp: ['type', 'size'],
+  });
+  assert.ok(result);
+  const item = result.items.find((entry) => entry.label === 'temp');
+  assert.ok(item);
+  assert.equal(item.detail, 'type, size');
+  assert.equal(item.signature, "subscribe(peerId, 'temp', (type, size) => ...)");
+  assert.equal(item.insert, 'temp');
+});
+
+test('highlight marks getData and handler type/size params as locals', () => {
+  const html = highlightBytecode(
+    "subscribe(12882553, 'temp', (type, size) => {\n  $u0 = getData(type);\n});",
+    manifest,
+  );
+  assert.match(html, /text-cyan-dark-30[^>]*>type</);
+  assert.match(html, /text-cyan-dark-30[^>]*>size</);
+  assert.match(html, /text-blue-600[^>]*>getData</);
+});
+
+test('typed remote handler params are offered inside the callback', () => {
+  const source = "subscribe(12882553, 'temp', (type, size) => {\n  ty";
+  const result = getCompletions(source, source.length, manifest, scripts);
+  assert.ok(result);
+  assert.ok(result.items.some((item) => item.label === 'type' && item.kind === 'slot'));
 });
 
 test('subscribe event name completion prefers argumentCompletions provider', () => {

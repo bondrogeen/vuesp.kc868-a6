@@ -14,8 +14,8 @@
 namespace vuesp {
 namespace bytecode {
 
-static constexpr uint8_t kHeaderSize = 28;
-static constexpr uint8_t kVersion = 2;
+static constexpr uint8_t kHeaderSize = 24;
+static constexpr uint8_t kVersion = 3;
 static constexpr uint8_t kHandlerSize = 11;
 static constexpr uint16_t kMaxCodeBytes = VBC_MAX_CODE_BYTES;
 static constexpr uint8_t kMaxContexts = VBC_MAX_CONTEXTS;
@@ -51,7 +51,6 @@ struct Header {
   uint16_t handlerCount;
   uint16_t entryOffset;
   uint16_t stackMax;
-  uint32_t sourceHash;
   uint32_t crc32;
 };
 

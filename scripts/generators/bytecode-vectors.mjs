@@ -7,13 +7,15 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-import { DEFAULT_MANIFEST } from '../../vue/src/lib/script/types.ts';
+import { DEFAULT_MANIFEST } from '../../vue/src/lib/script/profile.ts';
+import { encodeScriptFile } from '../../vue/src/lib/script/scriptFile.ts';
 
 const requireFromVue = createRequire(new URL('../../vue/package.json', import.meta.url));
 const { compile } = await import(requireFromVue.resolve('vuesp-components/script/core'));
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const outPath = path.join(root, 'src/tests/fixtures/bytecode_vectors.h');
+const scriptFilesOutPath = path.join(root, 'src/tests/fixtures/script_files.h');
 
 const fixtures = [
   { name: 'simple', source: '$u0 = 5; $u1 = $u0 + 3;' },
@@ -49,6 +51,12 @@ const fixtures = [
   { name: 'handler_return', source: "on('btn', () => { $p2 = 1; return; $p2 = 2; })" },
   { name: 'div_zero', source: '$u0 = 1 / 0;' },
   { name: 'remote_subscribe', source: "subscribe(12345678, 'remote_evt', (a, b, c, d) => { $u0 = a; });" },
+  { name: 'emit_typed', source: "$u0 = emit('temp', 21); $u1 = emit('msg', 'hi'); $u2 = emit('blob', $a0);" },
+  {
+    name: 'typed_remote',
+    source:
+      "subscribe(12345678, 'temp', (type, size) => { $u0 = size; $u1 = getData(type); });",
+  },
 ];
 
 function toArray(bytes) {
@@ -109,21 +117,88 @@ lines.push('}  // namespace vuesp');
 lines.push('');
 
 const content = lines.join('\n');
+
+const scriptFileFixtures = [
+  {
+    name: 'vsf3_cyrillic',
+    source: '// Привет, мир\r\n$u0 = 5; $u1 = $u0 + 3; // комментарий\r\n',
+    u0: 5,
+    u1: 8,
+  },
+  {
+    name: 'vsf3_max_source',
+    source: '$u0 = 5; // ' + 'я'.repeat(1018),
+    u0: 5,
+    u1: 0,
+  },
+];
+
+const builtScriptFiles = [];
+for (const fixture of scriptFileFixtures) {
+  const sourceBytes = new TextEncoder().encode(fixture.source).byteLength;
+  if (fixture.name === 'vsf3_max_source' && sourceBytes !== 2048) {
+    throw new Error(`Fixture '${fixture.name}' source is ${sourceBytes} bytes, expected 2048`);
+  }
+  const result = compile(fixture.source, { manifest: DEFAULT_MANIFEST });
+  if (!result.ok || !result.bytecode) {
+    const errors = result.errors.map((err) => `${err.code}@${err.pos.line}:${err.pos.column} ${err.message}`).join('\n');
+    throw new Error(`Script file fixture '${fixture.name}' failed:\n${errors}`);
+  }
+  const bytes = encodeScriptFile(result.bytecode, fixture.source, DEFAULT_MANIFEST.maxCodeBytes);
+  builtScriptFiles.push({ ...fixture, bytes });
+}
+
+const scriptFileLines = [];
+scriptFileLines.push('#pragma once');
+scriptFileLines.push('#include <stdint.h>');
+scriptFileLines.push('namespace vuesp { namespace bytecode { namespace fixtures {');
+scriptFileLines.push('struct ScriptFileVector { const char* name; const uint8_t* data; uint16_t size; uint32_t u0; uint32_t u1; };');
+for (const fixture of builtScriptFiles) {
+  scriptFileLines.push(`static const uint8_t k${fixture.name}[] = ${toArray(fixture.bytes)};`);
+}
+scriptFileLines.push('static const ScriptFileVector kScriptFiles[] = {');
+for (const fixture of builtScriptFiles) {
+  scriptFileLines.push(
+    `  {"${fixture.name}", k${fixture.name}, (uint16_t)sizeof(k${fixture.name}), ${fixture.u0}, ${fixture.u1}},`,
+  );
+}
+scriptFileLines.push('};');
+scriptFileLines.push('static const uint16_t kScriptFileCount = (uint16_t)(sizeof(kScriptFiles) / sizeof(kScriptFiles[0]));');
+scriptFileLines.push('}}}');
+scriptFileLines.push('');
+
+const scriptFilesContent = scriptFileLines.join('\n');
 const check = process.argv.includes('--check');
 
+const outputs = [
+  { path: outPath, content, label: `${built.length} fixtures` },
+  { path: scriptFilesOutPath, content: scriptFilesContent, label: `${builtScriptFiles.length} script files` },
+];
+
 if (check) {
-  const existing = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
-  if (existing !== content) {
-    console.error(`[bytecode-vectors] ${path.relative(root, outPath)} is out of date.`);
+  let stale = false;
+  for (const output of outputs) {
+    const existing = fs.existsSync(output.path) ? fs.readFileSync(output.path, 'utf8') : '';
+    if (existing !== output.content) {
+      console.error(`[bytecode-vectors] ${path.relative(root, output.path)} is out of date.`);
+      stale = true;
+    }
+  }
+  if (stale) {
     console.error('Run: node scripts/generators/bytecode-vectors.mjs');
     process.exit(1);
   }
-  console.log(`[bytecode-vectors] up to date (${built.length} fixtures)`);
+  console.log(`[bytecode-vectors] up to date (${built.length} fixtures, ${builtScriptFiles.length} script files)`);
 } else {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, content);
   console.log(`Wrote ${built.length} fixtures to ${path.relative(root, outPath)}`);
   for (const fixture of built) {
     console.log(`  ${fixture.name}: ${fixture.bytes.length} bytes, stack ${fixture.stats?.stackMax ?? '?'}`);
+  }
+  fs.writeFileSync(scriptFilesOutPath, scriptFilesContent);
+  console.log(`Wrote ${builtScriptFiles.length} script files to ${path.relative(root, scriptFilesOutPath)}`);
+  for (const fixture of builtScriptFiles) {
+    console.log(`  ${fixture.name}: ${fixture.bytes.length} bytes`);
   }
 }

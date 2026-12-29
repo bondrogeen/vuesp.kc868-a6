@@ -25,6 +25,12 @@ firmware:
   srcFilter:
     exclude:
       - modbus/*
+  lifecycle:
+    order: 30
+    include: src/modbus/modbus.h
+    first: setupFirstModbus
+    setup: setupModbus
+    loop: loopModbus
   protocol:
     file: src/modbus/protocol.h
     structs: [ModbusDevice, ModbusPoint, ModbusProfile, ModbusBank, ModbusRaw, Modbus]

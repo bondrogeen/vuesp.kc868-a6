@@ -4,8 +4,8 @@
   "repository": "https://github.com/bondrogeen/vuesp.kc868-a6",
   "name": "vuesp.kc868-a6",
   "summary": "KinCony KC868-A6 controller with 6 inputs, 6 outputs, RTC, ADC/DAC and RS485 Modbus RTU.",
-  "description": "## Vuesp KC868-A6\n\nПрошивка ESP32 для платы KinCony KC868-A6. Шесть цифровых входов и шесть реле опрашиваются по I2C, встроенные часы RTC используются для хранения времени.\n\nScriptRunner предоставляет функции `input` и `output` и события `port`/`port_c`/`port_l`/`port_r`; для Modbus доступны `mbRead`, `mbWrite`, `mbWritable`, `mbQuality`. На dashboard есть плитки для всех шести каналов, ADC/DAC и RTC. Проект включает стандартные возможности Vuesp: HTTP API под `/api`, модульные структуры протокола, настройку Wi-Fi, LittleFS и файловый менеджер, GPIO, Modbus RTU slave/master, последовательную консоль, страницу виджетов и OTA.",
-  "descriptionEn": "## Vuesp KC868-A6\n\nESP32 firmware for the KinCony KC868-A6 board. Six digital inputs and six relay outputs are handled over I2C, and the onboard RTC is used for timekeeping.\n\nScriptRunner exposes `input` and `output` functions and `port`/`port_c`/`port_l`/`port_r` events; Modbus scripts use `mbRead`, `mbWrite`, `mbWritable` and `mbQuality`. The dashboard contains tiles for all six channels, ADC/DAC and RTC. The project includes the standard Vuesp `/api` HTTP endpoints and per-module protocol structs, Wi-Fi setup, LittleFS and file manager, GPIO, Modbus RTU slave/master, serial console, widgets page and OTA features.",
+  "description": "## Vuesp KC868-A6\n\nПрошивка ESP32 для платы KinCony KC868-A6. Шесть цифровых входов и шесть реле опрашиваются по I2C, встроенные часы RTC используются для хранения времени.\n\nScriptRunner предоставляет функции `input`, `output`, `emit`, `getData` и события `port`/`port_c`/`port_l`/`port_r`; для Modbus доступны `mbRead`, `mbWrite`, `mbWritable`, `mbQuality`. На dashboard есть плитки для всех шести каналов, ADC/DAC и RTC. Проект включает стандартные возможности Vuesp: HTTP API под `/api`, модульные структуры протокола, настройку Wi-Fi, LittleFS и файловый менеджер, GPIO, Modbus RTU slave/master, последовательную консоль, страницу виджетов и OTA.",
+  "descriptionEn": "## Vuesp KC868-A6\n\nESP32 firmware for the KinCony KC868-A6 board. Six digital inputs and six relay outputs are handled over I2C, and the onboard RTC is used for timekeeping.\n\nScriptRunner exposes `input`, `output`, `emit`, `getData` functions and `port`/`port_c`/`port_l`/`port_r` events; Modbus scripts use `mbRead`, `mbWrite`, `mbWritable` and `mbQuality`. The dashboard contains tiles for all six channels, ADC/DAC and RTC. The project includes the standard Vuesp `/api` HTTP endpoints and per-module protocol structs, Wi-Fi setup, LittleFS and file manager, GPIO, Modbus RTU slave/master, serial console, widgets page and OTA features.",
   "logo": "github/images/logo.png",
   "screenshots": [],
   "platforms": [
@@ -22,7 +22,7 @@
     "rtc"
   ],
   "firmware": {
-    "version": "7.1.2",
+    "version": "7.2.0",
     "board": "esp32"
   },
   "links": {
@@ -35,6 +35,6 @@
   "template": {
     "source": "github:bondrogeen/vuesp",
     "ref": "master",
-    "commit": "8e723cf928fd00276821c1fd6b28121dba15a9cd"
+    "commit": "b9f5c1f50677ca48dbb7621fb76d909df39db71a"
   }
 }

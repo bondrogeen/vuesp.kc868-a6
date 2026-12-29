@@ -92,6 +92,7 @@ class BytecodeVM {
                        const int32_t* params);
   bool hasEventHandler(uint8_t eventId) const;
   bool hasActiveEventHandler(uint8_t eventId) const;
+  bool hasActiveRemoteEventHandler(uint32_t peerId, const char* name) const;
 
   uint8_t activeContexts() const;
   uint8_t scriptCount() const;
@@ -215,6 +216,7 @@ class BytecodeVM {
   uint32_t valueToUint(const Value& value) const;
   float valueToFloat(const Value& value) const;
 
+  bool hasScratchReferences() const;
   void resetScratch();
   char* allocScratch(uint16_t len);
   bool valueToString(const Value& value, const char*& data, uint16_t& len);

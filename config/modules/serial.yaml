@@ -24,6 +24,11 @@ firmware:
   srcFilter:
     exclude:
       - serial/*
+  lifecycle:
+    order: 50
+    include: src/serial/serial.h
+    setup: setupSerial
+    loop: loopSerial
   protocol:
     file: src/serial/protocol.h
     structs: [SerialPort]

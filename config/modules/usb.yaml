@@ -22,6 +22,16 @@ firmware:
   srcFilter:
     exclude:
       - usb/*
+  lifecycle:
+    order: 10
+    include: src/usb/usb.h
+    first:
+      call: setupFirstUsb
+      stage: first-before-device
+    setup:
+      call: setupUsb
+      stage: setup-after-server
+    loop: loopUsb
 
 web:
   servicePages:

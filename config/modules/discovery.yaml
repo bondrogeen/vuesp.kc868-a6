@@ -18,6 +18,15 @@ firmware:
   srcFilter:
     exclude:
       - discovery/*
+  lifecycle:
+    order: 60
+    include: src/discovery/discovery.h
+    setup:
+      call: setupDiscovery
+      stage: setup-after-server
+    loop:
+      call: loopDiscovery
+      stage: loop-before-server
   protocol:
     file: src/discovery/protocol/structs.h
     structs: [Discovery]

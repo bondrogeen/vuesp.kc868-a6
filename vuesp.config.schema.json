@@ -14,6 +14,9 @@
     "project": {
       "type": "object",
       "title": "Проект",
+      "required": [
+        "firmwareVersion"
+      ],
       "properties": {
         "name": {
           "type": "string",

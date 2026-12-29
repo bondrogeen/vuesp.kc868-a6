@@ -2,14 +2,15 @@ import VuespStructModule from 'vuesp-struct';
 import { CMD, ENUMS, KEY, PORT, SCRIPT, SCRIPTACT, SCRIPTRES, STRUCTS } from '@/generated/protocol';
 import { DEFAULT_MANIFEST } from '@/scriptProfile';
 import { API } from '@/utils/const';
+import { decodeScriptFile } from '@/lib/script/scriptFile';
 import { createDemoFileSystem } from './filesystem';
-import { createDemoScripts } from './scripts';
+import { createDemoScripts, persistDemoScripts } from './scripts';
+import { DemoTransport } from '@/device/transport/demo';
+import type { IDemoSession, IDemoSessionSink, IDemoTransportBackend } from '@/device/transport/demo';
+import { registerDeviceTransport } from '@/device/transport/registry';
 
 const VuespStruct = (VuespStructModule as unknown as { default?: typeof VuespStructModule }).default ?? VuespStructModule;
 
-type TMessageHandler = ((event: MessageEvent) => void) | null;
-type TEventHandler = ((event: Event) => void) | null;
-type TCloseHandler = ((event: CloseEvent) => void) | null;
 type TDemoTimer = ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>;
 
 const encoder = new TextEncoder();
@@ -42,7 +43,7 @@ const buildPort = (gpio: number, overrides: Record<string, unknown> = {}) => ({
 	command: 0,
 	isPressed: 0,
 	count: 0,
-	empty: 0,
+	debounce: 1,
 	valueOld: 0,
 	pressStart: 0,
 	...overrides,
@@ -122,67 +123,7 @@ export const installDemoRuntime = (): void => {
 	const versionLabel = firmwareVersion.join('.');
 	const scripts = createDemoScripts();
 
-	class DemoWebSocket {
-		static readonly CONNECTING = 0;
-		static readonly OPEN = 1;
-		static readonly CLOSING = 2;
-		static readonly CLOSED = 3;
-
-		readonly CONNECTING = 0;
-		readonly OPEN = 1;
-		readonly CLOSING = 2;
-		readonly CLOSED = 3;
-
-		readyState = DemoWebSocket.CONNECTING;
-		binaryType: BinaryType = 'arraybuffer';
-		url: string;
-		onopen: TEventHandler = null;
-		onmessage: TMessageHandler = null;
-		onclose: TCloseHandler = null;
-		onerror: TEventHandler = null;
-		keepAlive: ReturnType<typeof setInterval> | null = null;
-
-		constructor(url: string | URL) {
-			this.url = String(url);
-			sockets.add(this);
-			setTimeout(() => {
-				this.readyState = DemoWebSocket.OPEN;
-				this.onopen?.(new Event('open'));
-				startSession(this);
-			}, 60);
-		}
-
-		send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
-			if (this.readyState !== DemoWebSocket.OPEN) return;
-			const buffer = data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null;
-			if (!buffer) return;
-			handleFrame(this, buffer);
-		}
-
-		close(code = 1000, reason = ''): void {
-			if (this.readyState === DemoWebSocket.CLOSED) return;
-			if (this.keepAlive) clearInterval(this.keepAlive);
-			this.keepAlive = null;
-			this.readyState = DemoWebSocket.CLOSED;
-			sockets.delete(this);
-			stopAllScripts();
-			this.onclose?.(new CloseEvent('close', { code, reason, wasClean: true }));
-		}
-
-		addEventListener(type: string, listener: EventListenerOrEventListenerObject | null): void {
-			if (!listener) return;
-			const call = (event: Event) => (typeof listener === 'function' ? listener(event) : listener.handleEvent(event));
-			if (type === 'open') this.onopen = call;
-			if (type === 'message') this.onmessage = call as TMessageHandler;
-			if (type === 'close') this.onclose = call as TCloseHandler;
-			if (type === 'error') this.onerror = call;
-		}
-
-		removeEventListener(): void {
-		}
-	}
-
-	const sockets = new Set<DemoWebSocket>();
+	const sessions = new Set<DemoSession>();
 	const scriptTimers = new Map<string, TDemoTimer[]>();
 
 	const struct = new VuespStruct();
@@ -293,36 +234,36 @@ export const installDemoRuntime = (): void => {
 		}
 	};
 
-	const send = (socket: DemoWebSocket, key: string, payload?: Record<string, unknown>) => {
+	const send = (session: DemoSession, key: string, payload?: Record<string, unknown>) => {
 		const bytes = encode(key, payload);
-		if (!bytes || socket.readyState !== DemoWebSocket.OPEN) return;
+		if (!bytes || !session.isOpen) return;
 		try {
-			socket.onmessage?.(new MessageEvent('message', { data: bytes.buffer }));
+			session.sink.emitFrame(bytes.buffer as ArrayBuffer);
 		} catch {
 			/* keep the demo session alive on malformed payloads */
 		}
 	};
 
-	const sendPorts = (socket: DemoWebSocket, ports: Array<Record<string, unknown>>) => {
-		for (const port of ports) send(socket, 'PORT', port);
+	const sendPorts = (session: DemoSession, ports: Array<Record<string, unknown>>) => {
+		for (const port of ports) send(session, 'PORT', port);
 	};
 
 	const updateFilesInfo = (): void => {
 		deviceState.info.usedBytes = filesystem.usedBytes();
 		deviceState.info.totalBytes = filesystem.totalBytes;
-		for (const socket of sockets) send(socket, 'INFO', deviceState.info);
+		for (const session of sessions) send(session, 'INFO', deviceState.info);
 	};
 
-	const startSession = (socket: DemoWebSocket) => {
-		send(socket, 'INFO', deviceState.info);
-		send(socket, 'SETTINGS', deviceState.settings);
+	const startSession = (session: DemoSession) => {
+		send(session, 'INFO', deviceState.info);
+		send(session, 'SETTINGS', deviceState.settings);
 		deviceState.device.now = Math.floor(Date.now() / 1000);
-		send(socket, 'DEVICE', deviceState.device);
-		send(socket, 'BUFFER', deviceState.buffer);
-		sendPorts(socket, [...deviceState.ports.values()]);
-		for (const sensor of deviceState.dallas) send(socket, 'DALLAS', sensor);
-		if (socket.keepAlive) clearInterval(socket.keepAlive);
-		socket.keepAlive = setInterval(() => send(socket, 'PING'), 2000);
+		send(session, 'DEVICE', deviceState.device);
+		send(session, 'BUFFER', deviceState.buffer);
+		sendPorts(session, [...deviceState.ports.values()]);
+		for (const sensor of deviceState.dallas) send(session, 'DALLAS', sensor);
+		if (session.keepAlive) clearInterval(session.keepAlive);
+		session.keepAlive = setInterval(() => send(session, 'PING'), 2000);
 	};
 
 	const scheduleTimeout = (name: string, fn: () => void, ms: number): void => {
@@ -356,11 +297,10 @@ export const installDemoRuntime = (): void => {
 		}
 	};
 
-	const emitScriptStatus = (socket: DemoWebSocket, result: number, state: number, requestId: number, name: string): void => {
-		send(socket, 'SCRIPTSTATUS', {
+	const emitScriptStatus = (session: DemoSession, result: number, state: number, requestId: number, name: string): void => {
+		send(session, 'SCRIPTSTATUS', {
 			result,
 			state,
-			packError: 0,
 			requestId,
 			error: 0,
 			errorPc: 0,
@@ -369,17 +309,17 @@ export const installDemoRuntime = (): void => {
 	};
 
 	const broadcastScriptStatus = (result: number, state: number, requestId: number, name: string): void => {
-		for (const socket of sockets) emitScriptStatus(socket, result, state, requestId, name);
+		for (const session of sessions) emitScriptStatus(session, result, state, requestId, name);
 	};
 
 	const updateScriptInfo = (): void => {
 		deviceState.info.scripts = scripts.size;
-		for (const socket of sockets) send(socket, 'INFO', deviceState.info);
+		for (const session of sessions) send(session, 'INFO', deviceState.info);
 	};
 
-	const emitLog = (socket: DemoWebSocket, text: string): void => {
+	const emitLog = (session: DemoSession, text: string): void => {
 		const clamped = truncateUtf8(text, 255);
-		send(socket, 'MESSAGE', {
+		send(session, 'MESSAGE', {
 			type: 0,
 			id: 0,
 			active: 1,
@@ -391,55 +331,55 @@ export const installDemoRuntime = (): void => {
 		});
 	};
 
-	const setPortValue = (socket: DemoWebSocket, gpio: number, value: number): void => {
+	const setPortValue = (session: DemoSession, gpio: number, value: number): void => {
 		const port = deviceState.ports.get(gpio);
 		if (!port) return;
 		port.value = value;
 		port.valueOld = value;
-		send(socket, 'PORT', port);
+		send(session, 'PORT', port);
 	};
 
-	const finishScript = (socket: DemoWebSocket, name: string): void => {
+	const finishScript = (session: DemoSession, name: string): void => {
 		clearScriptTimers(name);
 		const script = scripts.get(name);
 		if (!script) return;
 		script.state = SCRIPT.STATE_LOADED;
 		updateScriptInfo();
-		emitScriptStatus(socket, SCRIPTRES.OK, script.state, 0, name);
+		emitScriptStatus(session, SCRIPTRES.OK, script.state, 0, name);
 	};
 
-	const pulseButton = (socket: DemoWebSocket, name: string): void => {
-		setPortValue(socket, 2, 1);
-		scheduleTimeout(name, () => setPortValue(socket, 2, 0), 120);
+	const pulseButton = (session: DemoSession, name: string): void => {
+		setPortValue(session, 2, 1);
+		scheduleTimeout(name, () => setPortValue(session, 2, 0), 120);
 	};
 
-	const runInfoBehavior = (socket: DemoWebSocket): void => {
-		emitLog(socket, `info ${firmwareVersion.join('.')} ${Math.floor(Date.now() / 1000)}`);
+	const runInfoBehavior = (session: DemoSession): void => {
+		emitLog(session, `info ${firmwareVersion.join('.')} ${Math.floor(Date.now() / 1000)}`);
 	};
 
-	const runBlink = (socket: DemoWebSocket, name: string): void => {
+	const runBlink = (session: DemoSession, name: string): void => {
 		let phase = 0;
 		let cycles = 0;
 		scheduleInterval(name, () => {
 			if (phase === 0) {
-				setPortValue(socket, 13, 255);
-				emitLog(socket, 'blink 13 255');
+				setPortValue(session, 13, 255);
+				emitLog(session, 'blink 13 255');
 				phase = 1;
 				return;
 			}
-			setPortValue(socket, 13, 0);
-			emitLog(socket, 'blink 13 0');
+			setPortValue(session, 13, 0);
+			emitLog(session, 'blink 13 0');
 			phase = 0;
 			cycles += 1;
-			if (cycles >= 5) finishScript(socket, name);
+			if (cycles >= 5) finishScript(session, name);
 		}, 500);
 	};
 
-	const startScript = (socket: DemoWebSocket, name: string): void => {
+	const startScript = (session: DemoSession, name: string): void => {
 		clearScriptTimers(name);
 		switch (name) {
 			case 'blink':
-				runBlink(socket, name);
+				runBlink(session, name);
 				break;
 			case 'heartbeat': {
 				let beat = 0;
@@ -447,8 +387,8 @@ export const installDemoRuntime = (): void => {
 				scheduleInterval(name, () => {
 					beat += 1;
 					value = value ? 0 : 255;
-					setPortValue(socket, 14, value);
-					emitLog(socket, `beat ${beat}`);
+					setPortValue(session, 14, value);
+					emitLog(session, `beat ${beat}`);
 				}, 1000);
 				break;
 			}
@@ -456,12 +396,12 @@ export const installDemoRuntime = (): void => {
 				let count = 1;
 				scheduleInterval(name, () => {
 					if (count <= 5) {
-						emitLog(socket, `counter ${count}`);
+						emitLog(session, `counter ${count}`);
 						count += 1;
 						return;
 					}
-					emitLog(socket, 'done');
-					finishScript(socket, name);
+					emitLog(session, 'done');
+					finishScript(session, name);
 				}, 1000);
 				break;
 			}
@@ -475,9 +415,9 @@ export const installDemoRuntime = (): void => {
 					const temp = (adc * 330) / 1023;
 					if (temp > 30) p13 = 255;
 					if (temp < 27) p13 = 0;
-					setPortValue(socket, 17, adc);
-					setPortValue(socket, 13, p13);
-					emitLog(socket, `temp ${temp.toFixed(1)} ${adc} ${p13}`);
+					setPortValue(session, 17, adc);
+					setPortValue(session, 13, p13);
+					emitLog(session, `temp ${temp.toFixed(1)} ${adc} ${p13}`);
 				}, 2000);
 				break;
 			}
@@ -490,19 +430,19 @@ export const installDemoRuntime = (): void => {
 					index += 1;
 					if (adc > 700) p12 = 1;
 					if (adc < 500) p12 = 0;
-					setPortValue(socket, 17, adc);
-					setPortValue(socket, 12, p12);
-					emitLog(socket, `adc ${adc} ${p12}`);
+					setPortValue(session, 17, adc);
+					setPortValue(session, 12, p12);
+					emitLog(session, `adc ${adc} ${p12}`);
 				}, 500);
 				break;
 			}
 			case 'button_toggle': {
 				let value = 0;
 				scheduleInterval(name, () => {
-					pulseButton(socket, name);
+					pulseButton(session, name);
 					value = value ? 0 : 1;
-					setPortValue(socket, 12, value);
-					emitLog(socket, `relay 2 ${value}`);
+					setPortValue(session, 12, value);
+					emitLog(session, `relay 2 ${value}`);
 				}, 5000);
 				break;
 			}
@@ -511,10 +451,10 @@ export const installDemoRuntime = (): void => {
 				let value = 0;
 				scheduleInterval(name, () => {
 					count += 1;
-					pulseButton(socket, name);
+					pulseButton(session, name);
 					value = value ? 0 : 255;
-					setPortValue(socket, 13, value);
-					emitLog(socket, `click 2 ${count} ${value}`);
+					setPortValue(session, 13, value);
+					emitLog(session, `click 2 ${count} ${value}`);
 				}, 5000);
 				break;
 			}
@@ -522,51 +462,51 @@ export const installDemoRuntime = (): void => {
 				let value = 64;
 				scheduleInterval(name, () => {
 					value = (value + 64) % 256;
-					pulseButton(socket, name);
-					setPortValue(socket, 13, value);
-					emitLog(socket, `brightness 2 ${value}`);
+					pulseButton(session, name);
+					setPortValue(session, 13, value);
+					emitLog(session, `brightness 2 ${value}`);
 				}, 5000);
 				break;
 			}
 			case 'boot':
-				emitLog(socket, `boot ${firmwareVersion.join('.')}`);
-				setPortValue(socket, 13, 128);
+				emitLog(session, `boot ${firmwareVersion.join('.')}`);
+				setPortValue(session, 13, 128);
 				scheduleTimeout(name, () => {
-					setPortValue(socket, 13, 0);
-					finishScript(socket, name);
+					setPortValue(session, 13, 0);
+					finishScript(session, name);
 				}, 500);
 				break;
 			case 'time': {
 				const emitTime = () => {
 					const date = new Date();
-					emitLog(socket, `time ${date.getHours()} ${date.getMinutes()}`);
+					emitLog(session, `time ${date.getHours()} ${date.getMinutes()}`);
 				};
 				emitTime();
 				scheduleInterval(name, emitTime, 30000);
 				break;
 			}
 			case 'expressions':
-				emitLog(socket, 'sum 10 mul 21 mod 1');
-				emitLog(socket, 'text Vuesp len 5');
-				finishScript(socket, name);
+				emitLog(session, 'sum 10 mul 21 mod 1');
+				emitLog(session, 'text Vuesp len 5');
+				finishScript(session, name);
 				break;
 			case 'array':
-				emitLog(socket, 'len 3 first 1');
-				emitLog(socket, 'new 10');
-				finishScript(socket, name);
+				emitLog(session, 'len 3 first 1');
+				emitLog(session, 'new 10');
+				finishScript(session, name);
 				break;
 			case 'info':
-				runInfoBehavior(socket);
-				finishScript(socket, name);
+				runInfoBehavior(session);
+				finishScript(session, name);
 				break;
 			case 'chain':
-				emitLog(socket, 'call info');
-				runInfoBehavior(socket);
-				emitLog(socket, 'call blink');
-				runBlink(socket, name);
+				emitLog(session, 'call info');
+				runInfoBehavior(session);
+				emitLog(session, 'call blink');
+				runBlink(session, name);
 				break;
 			default:
-				emitLog(socket, `script ${name} started`);
+				emitLog(session, `script ${name} started`);
 				break;
 		}
 	};
@@ -579,27 +519,27 @@ export const installDemoRuntime = (): void => {
 		}
 	};
 
-	const handleFrame = (socket: DemoWebSocket, bytes: Uint8Array) => {
+	const processFrame = (session: DemoSession, bytes: Uint8Array) => {
 		const message = decodeFrame(bytes);
 		if (!message || typeof message.key !== 'number') return;
 
 		switch (message.key) {
 			case KEY.INFO:
 				deviceState.info.diagnostics = (message.object as { diagnostics?: number } | undefined)?.diagnostics ? 1 : 0;
-				send(socket, 'INFO', deviceState.info);
+				send(session, 'INFO', deviceState.info);
 				break;
 			case KEY.SETTINGS:
-				send(socket, 'SETTINGS', deviceState.settings);
+				send(session, 'SETTINGS', deviceState.settings);
 				break;
 			case KEY.DEVICE:
 				deviceState.device.now = Math.floor(Date.now() / 1000);
-				send(socket, 'DEVICE', deviceState.device);
+				send(session, 'DEVICE', deviceState.device);
 				break;
 			case KEY.PORT: {
 				const object = (message.object ?? {}) as { command?: number; gpio?: number; value?: number; mode?: number; interrupt?: number; isButton?: number };
 				const command = object.command ?? 0;
 				if (command === CMD.GET_ALL) {
-					sendPorts(socket, [...deviceState.ports.values()]);
+					sendPorts(session, [...deviceState.ports.values()]);
 					break;
 				}
 				const port = deviceState.ports.get(object.gpio ?? -1);
@@ -612,7 +552,7 @@ export const installDemoRuntime = (): void => {
 						isButton: object.isButton ?? port.isButton,
 					});
 				}
-				if (command !== CMD.SAVE) send(socket, 'PORT', port);
+				if (command !== CMD.SAVE) send(session, 'PORT', port);
 				break;
 			}
 			case KEY.SCRIPTCMD: {
@@ -623,72 +563,63 @@ export const installDemoRuntime = (): void => {
 				switch (action) {
 					case SCRIPTACT.STATUS: {
 						const script = requestName ? scripts.get(requestName) : undefined;
-						emitScriptStatus(socket, SCRIPTRES.OK, script?.state ?? 0, requestId, script ? requestName : '');
+						emitScriptStatus(session, SCRIPTRES.OK, script?.state ?? 0, requestId, script ? requestName : '');
 						break;
 					}
 					case SCRIPTACT.RUN: {
 						const script = scripts.get(requestName);
 						if (!script) {
-							emitScriptStatus(socket, SCRIPTRES.NOT_FOUND, 0, requestId, requestName);
+							emitScriptStatus(session, SCRIPTRES.NOT_FOUND, 0, requestId, requestName);
 							break;
 						}
 						clearScriptTimers(requestName);
 						script.state = SCRIPT.STATE_LOADED | SCRIPT.STATE_ACTIVE;
-						emitScriptStatus(socket, SCRIPTRES.OK, script.state, requestId, requestName);
-						startScript(socket, requestName);
+						emitScriptStatus(session, SCRIPTRES.OK, script.state, requestId, requestName);
+						startScript(session, requestName);
 						updateScriptInfo();
 						break;
 					}
 					case SCRIPTACT.STOP: {
 						const script = scripts.get(requestName);
 						if (!script) {
-							emitScriptStatus(socket, SCRIPTRES.NOT_FOUND, 0, requestId, requestName);
+							emitScriptStatus(session, SCRIPTRES.NOT_FOUND, 0, requestId, requestName);
 							break;
 						}
 						clearScriptTimers(requestName);
 						script.state = SCRIPT.STATE_LOADED;
-						emitScriptStatus(socket, SCRIPTRES.OK, script.state, requestId, requestName);
+						emitScriptStatus(session, SCRIPTRES.OK, script.state, requestId, requestName);
 						updateScriptInfo();
 						break;
 					}
 					case SCRIPTACT.STOP_ALL:
 						stopAllScripts();
-						emitScriptStatus(socket, SCRIPTRES.OK, 0, requestId, '');
+						emitScriptStatus(session, SCRIPTRES.OK, 0, requestId, '');
 						updateScriptInfo();
 						break;
 					case SCRIPTACT.REMOVE: {
 						const script = scripts.get(requestName);
 						if (!script) {
-							emitScriptStatus(socket, SCRIPTRES.NOT_FOUND, 0, requestId, requestName);
+							emitScriptStatus(session, SCRIPTRES.NOT_FOUND, 0, requestId, requestName);
 							break;
 						}
 						clearScriptTimers(requestName);
 						scripts.delete(requestName);
-						emitScriptStatus(socket, SCRIPTRES.OK, 0, requestId, requestName);
+						persistDemoScripts(scripts);
+						emitScriptStatus(session, SCRIPTRES.OK, 0, requestId, requestName);
 						updateScriptInfo();
 						break;
 					}
-					case SCRIPTACT.SAVE: {
-						const script = scripts.get(requestName);
-						if (!script) {
-							emitScriptStatus(socket, SCRIPTRES.NOT_FOUND, 0, requestId, requestName);
-							break;
-						}
-						script.state = SCRIPT.STATE_LOADED;
-						emitScriptStatus(socket, SCRIPTRES.OK, script.state, requestId, requestName);
-						break;
-					}
 					default:
-						emitScriptStatus(socket, SCRIPTRES.INVALID, 0, requestId, requestName);
+						emitScriptStatus(session, SCRIPTRES.INVALID, 0, requestId, requestName);
 						break;
 				}
 				break;
 			}
 			case KEY.BUFFER:
-				send(socket, 'BUFFER', deviceState.buffer);
+				send(session, 'BUFFER', deviceState.buffer);
 				break;
 			case KEY.DALLAS:
-				for (const sensor of deviceState.dallas) send(socket, 'DALLAS', sensor);
+				for (const sensor of deviceState.dallas) send(session, 'DALLAS', sensor);
 				break;
 			case KEY.DISCOVERY:
 				break;
@@ -697,16 +628,16 @@ export const installDemoRuntime = (): void => {
 				const command = object.command ?? CMD.NONE;
 				if (command !== CMD.GET && command !== CMD.NONE) break;
 				const path = filesystem.normalize(object.name ?? '/');
-				for (const entry of filesystem.list(path)) send(socket, 'FILES', { command: CMD.NONE, ...entry });
+				for (const entry of filesystem.list(path)) send(session, 'FILES', { command: CMD.NONE, ...entry });
 				break;
 			}
 			case KEY.SCAN:
-				for (const network of deviceState.scanList) send(socket, 'SCAN', network);
+				for (const network of deviceState.scanList) send(session, 'SCAN', network);
 				break;
 			case KEY.REBOOT:
 				break;
 			case KEY.PING:
-				send(socket, 'PING');
+				send(session, 'PING');
 				break;
 			default:
 				break;
@@ -729,7 +660,7 @@ export const installDemoRuntime = (): void => {
 			if (method !== 'POST') {
 				const script = scripts.get(name);
 				if (!script) return new Response('Not found', { status: 404 });
-				const bytes = new Uint8Array(script.bytes);
+				const bytes = new Uint8Array(script.file);
 				return new Response(bytes.buffer, {
 					status: 200,
 					headers: { 'Content-Type': 'application/octet-stream' },
@@ -747,17 +678,22 @@ export const installDemoRuntime = (): void => {
 				setTimeout(() => broadcastScriptStatus(SCRIPTRES.NO_SPACE, 0, requestId, scriptName), 0);
 				return jsonResponse({ state: false, request: requestId });
 			}
-			const bytes = new Uint8Array(await readRequestBody(init?.body));
+			const file = new Uint8Array(await readRequestBody(init?.body));
+			try {
+				decodeScriptFile(file, DEFAULT_MANIFEST.maxCodeBytes);
+			} catch {
+				return new Response('Invalid script file', { status: 400 });
+			}
 			clearScriptTimers(scriptName);
 			const state = SCRIPT.STATE_LOADED | (run ? SCRIPT.STATE_ACTIVE : 0);
 			scripts.set(scriptName, {
-				source: existing?.source ?? '',
-				bytes,
+				file,
 				state,
 			});
+			persistDemoScripts(scripts);
 			updateScriptInfo();
 			if (run) {
-				const target = [...sockets].find((socket) => socket.readyState === DemoWebSocket.OPEN);
+				const target = [...sessions].find((session) => session.isOpen);
 				if (target) startScript(target, scriptName);
 			}
 			setTimeout(() => broadcastScriptStatus(SCRIPTRES.OK, state, requestId, scriptName), 0);
@@ -813,13 +749,39 @@ export const installDemoRuntime = (): void => {
 		return nativeFetch(input, init);
 	};
 
-	const NativeWebSocket = window.WebSocket;
-	window.WebSocket = new Proxy(NativeWebSocket, {
-		construct(target, args) {
-			if (String(args[0]).includes('/esp')) return new DemoWebSocket(args[0] as string | URL);
-			return Reflect.construct(target, args);
+	class DemoSession implements IDemoSession {
+		readonly sink: IDemoSessionSink;
+		isOpen = true;
+		keepAlive: ReturnType<typeof setInterval> | null = null;
+
+		constructor(sink: IDemoSessionSink) {
+			this.sink = sink;
+		}
+
+		handleFrame(frame: ArrayBuffer): void {
+			processFrame(this, new Uint8Array(frame));
+		}
+
+		close(): void {
+			if (!this.isOpen) return;
+			if (this.keepAlive) clearInterval(this.keepAlive);
+			this.keepAlive = null;
+			this.isOpen = false;
+			sessions.delete(this);
+			stopAllScripts();
+		}
+	}
+
+	const backend: IDemoTransportBackend = {
+		open(sink) {
+			const session = new DemoSession(sink);
+			sessions.add(session);
+			startSession(session);
+			return session;
 		},
-	}) as typeof WebSocket;
+	};
+
+	registerDeviceTransport(() => new DemoTransport(backend));
 
 	installBadge(versionLabel);
 };
